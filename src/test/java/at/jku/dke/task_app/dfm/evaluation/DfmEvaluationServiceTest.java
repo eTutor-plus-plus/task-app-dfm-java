@@ -270,6 +270,16 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void secondFactIsReportedAsSyntaxError() {
+        var result = service.evaluateDfm("fact S { m; };", "fact S { m; };\nfact T { n; };", BigDecimal.TEN,
+            SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH);
+
+        assertEquals(BigDecimal.ZERO, result.points());
+        assertTrue(!result.criteria().get(0).passed());
+        assertTrue(result.criteria().get(0).feedback().contains("only have one fact"));
+    }
+
+    @Test
     void hierarchyWithASingleIncomingConnectionIsReportedAsSyntaxError() {
         var input = SHARED_MODEL.replace("dimension customer { customer -[customerCity]- {shared} city; };", "")
             .replace("Sales - customer;", "");

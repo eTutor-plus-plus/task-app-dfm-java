@@ -121,6 +121,17 @@ class DfmPreviewControllerTest {
     }
 
     @Test
+    void parseRejectsSecondFact() {
+        var response = controller.parse("fact A { x; };\nfact B { y; };");
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        assertTrue(error.message().contains("only have one fact"));
+        assertEquals(2, error.line());
+        assertEquals(1, error.column());
+    }
+
+    @Test
     void parseAcceptsOneReferenceWithSeveralRolesFromTheFact() {
         var response = controller.parse("""
             fact Invoice { quantity; };
