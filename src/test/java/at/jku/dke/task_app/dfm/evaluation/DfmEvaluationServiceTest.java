@@ -141,6 +141,35 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void namesAreComparedCaseInsensitivelyForGrading() {
+        var solution = "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Day - Month; Day - Week; };"
+            + " Sales -[Sold]- Time;";
+        var input = "FACT sales { PROFIT; {descriptive} CLERK; }; DIMENSION TIME { day - WEEK; DAY - month; };"
+            + " SALES -[sold]- time;";
+
+        var result = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
+        var different = service.evaluateDfm(solution, input.replace("PROFIT", "LOSS"), BigDecimal.TEN,
+            SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
+
+        assertEquals(BigDecimal.TEN, result.points());
+        assertEquals(BigDecimal.ZERO, different.points());
+    }
+
+    @Test
+    void criteriaCompareNamesCaseInsensitively() {
+        var criteria = java.util.List.of(
+            new DfmEvaluationCriterion("Fact", BigDecimal.valueOf(5), "fact Sales { profit; };", false, false),
+            new DfmEvaluationCriterion("Dimension", BigDecimal.valueOf(5),
+                "dimension Time { day - month; };", false, false));
+
+        var result = service.evaluateDfm("fact Sales { profit; }; dimension Time { day - month; }; Sales - Time;",
+            "fact SALES { PROFIT; }; dimension TIME { DAY - Month; }; sales - time;",
+            BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH, criteria);
+
+        assertEquals(BigDecimal.TEN, result.points());
+    }
+
+    @Test
     void factConnectionOptionalityMultiplicityAndRolesAreRelevantForGrading() {
         var prefix = "fact S { m; }; dimension T { d; }; ";
         var solution = prefix + "S (-[shipping]-) T; S =[billing]= T;";

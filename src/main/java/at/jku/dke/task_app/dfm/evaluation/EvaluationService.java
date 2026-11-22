@@ -7,6 +7,7 @@ import at.jku.dke.task_app.dfm.data.repositories.DfmTaskRepository;
 import at.jku.dke.task_app.dfm.data.entities.DfmEvaluationCriterion;
 import at.jku.dke.task_app.dfm.dto.DfmSubmissionDto;
 import at.jku.dke.dfm.core.models.ast.AbstractElement;
+import at.jku.dke.dfm.core.models.ast.DfmNames;
 import at.jku.dke.dfm.core.models.ast.DimensionElement;
 import at.jku.dke.dfm.core.models.ast.FactElement;
 import at.jku.dke.dfm.core.models.ast.Hierarchy;
@@ -169,7 +170,7 @@ public class EvaluationService {
                 var referenced = referencedHierarchies(expected);
                 passed = expected.stream()
                     .filter(element -> !(element instanceof HierarchyDefinitionElement
-                        && referenced.contains(element.getName())))
+                        && referenced.contains(DfmNames.key(element.getName()))))
                     .allMatch(element ->
                         findElement(element, actual)
                             .map(candidate -> matches(candidate, element, criterion.isPartialSolution(),
@@ -194,7 +195,7 @@ public class EvaluationService {
     private boolean matches(AbstractElement actual, AbstractElement expected,
                             boolean partialSolution, boolean allowIncorrectFactClass) {
         if (actual instanceof FactElement actualFact && expected instanceof FactElement expectedFact) {
-            if (allowIncorrectFactClass && actualFact.getName().equals(expectedFact.getName())) {
+            if (allowIncorrectFactClass && DfmNames.same(actualFact.getName(), expectedFact.getName())) {
                 return true;
             }
             if (!expectedFact.structurallyEqualsWithoutDimensions(actualFact)) {
@@ -242,7 +243,7 @@ public class EvaluationService {
         for (var chain : chains) {
             for (var level = chain.getHead(); level != null; level = level.getNextLevel()) {
                 if (level.getLevelType().isReference()) {
-                    names.add(level.getName());
+                    names.add(DfmNames.key(level.getName()));
                 }
             }
         }
@@ -251,7 +252,7 @@ public class EvaluationService {
     // elements of different kinds may share a name, e.g. "dimension city" and "hierarchy city"
     private java.util.Optional<AbstractElement> findElement(AbstractElement expected, List<AbstractElement> elements) {
         for (var element : elements) {
-            if (element.getName().equals(expected.getName())
+            if (DfmNames.same(element.getName(), expected.getName())
                 && element.getElementType() == expected.getElementType()) {
                 return java.util.Optional.of(element);
             }
