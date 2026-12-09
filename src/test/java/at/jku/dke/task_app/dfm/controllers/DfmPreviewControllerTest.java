@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DfmPreviewControllerTest {
@@ -83,6 +84,20 @@ class DfmPreviewControllerTest {
         var graph = assertInstanceOf(DfmGraphDto.class, response.getBody());
         var loop = graph.edges().stream().filter(e -> "supervisor".equals(e.label())).findFirst().orElseThrow();
         assertEquals(loop.source(), loop.target());
+        assertEquals("CONVERGENCE", loop.connectionType());
+    }
+
+    @Test
+    void parseReturnsRecursiveHierarchyWithoutRoleAsUnlabeledSelfLoop() {
+        var response = controller.parse("""
+            fact Sales { profit; };
+            dimension SalesRepresentative { salesRepresentative -> salesRepresentative; };
+            Sales - SalesRepresentative;
+            """);
+
+        var graph = assertInstanceOf(DfmGraphDto.class, response.getBody());
+        var loop = graph.edges().stream().filter(e -> e.source().equals(e.target())).findFirst().orElseThrow();
+        assertNull(loop.label());
         assertEquals("CONVERGENCE", loop.connectionType());
     }
 
@@ -165,6 +180,16 @@ class DfmPreviewControllerTest {
         assertTrue(error.message().contains("recursive connection cannot be multiple"));
         assertEquals(2, error.line());
         assertEquals(14, error.column());
+    }
+
+    @Test
+    void parseRejectsRecursiveConnectionWithoutConvergence() {
+        var response = controller.parse("dimension D {\n  a - a;\n};");
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        assertTrue(error.message().contains("recursive connection must be a convergence; write 'a -> a'"));
+        assertEquals(2, error.line());
+        assertEquals(7, error.column());
     }
 
     @Test
