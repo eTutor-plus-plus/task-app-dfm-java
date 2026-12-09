@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Service that evaluates submissions.
@@ -104,7 +105,7 @@ public class EvaluationService {
             messageSource.getMessage("criterium.syntax", null, locale),
             null,
             valid,
-            valid ? messageSource.getMessage("criterium.syntax.valid.dfm", null, locale) : parseError.getMessage()));
+            valid ? messageSource.getMessage("criterium.syntax.valid.dfm", null, locale) : formatErrors(parseError)));
 
         boolean correct = valid && modelsEqual(expected, actual);
         BigDecimal points = BigDecimal.ZERO;
@@ -145,6 +146,13 @@ public class EvaluationService {
         return new GradingDto(maxPoints, points, feedback, criteria);
     }
 
+    // The feedback is shown as HTML and the messages contain names from the submission.
+    private static String formatErrors(DfmParseException exception) {
+        return exception.getErrors().stream()
+            .map(error -> HtmlUtils.htmlEscape(error.toString()))
+            .collect(Collectors.joining("<br>"));
+    }
+
     private String generateImage(List<AbstractElement> elements, Locale locale) {
         try {
             var png = visualizationService.renderPng(elements);
@@ -179,7 +187,7 @@ public class EvaluationService {
                 feedback = messageSource.getMessage(
                     passed ? "criterium.evaluation.passed" : "criterium.evaluation.notMet", null, locale);
             } catch (DfmParseException ex) {
-                feedback = ex.getMessage();
+                feedback = formatErrors(ex);
             }
             if (passed) {
                 points = points.add(criterion.getPoints());

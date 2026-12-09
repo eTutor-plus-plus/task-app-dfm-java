@@ -75,6 +75,21 @@ class DfmEvaluationServiceTest {
         assertTrue(!result.criteria().get(0).passed());
     }
 
+    @Test
+    void reportsAllSyntaxErrorsAsEscapedHtmlLines() {
+        var result = service.evaluateDfm(
+            "fact Sales { profit; };",
+            "fact Sales { a b; c d; };",
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH);
+
+        var feedback = result.criteria().get(0).feedback();
+        assertTrue(!result.criteria().get(0).passed());
+        assertEquals(2, feedback.split("<br>").length, feedback);
+        assertTrue(feedback.startsWith("Expected &#39;;&#39; after fact field."), feedback);
+        assertTrue(feedback.contains("(line 1, column 16)"), feedback);
+        assertTrue(feedback.contains("(line 1, column 21)"), feedback);
+    }
+
     @ParameterizedTest
     @EnumSource(value = SubmissionMode.class, names = {"RUN", "DIAGNOSE"})
     void includesPngVisualizationForRunAndDiagnose(SubmissionMode mode) {

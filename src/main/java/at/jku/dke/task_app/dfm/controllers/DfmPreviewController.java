@@ -7,6 +7,7 @@ import at.jku.dke.dfm.core.parser.DfmParser;
 import at.jku.dke.etutor.task_app.auth.AuthConstants;
 import at.jku.dke.task_app.dfm.dto.DfmGraphDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorDto;
+import at.jku.dke.task_app.dfm.dto.DfmParseErrorsDto;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Controller that provides a graph preview of DFM models.
@@ -32,7 +35,7 @@ public class DfmPreviewController {
      * Parses the DFM model and returns its graph representation.
      *
      * @param source The DFM model.
-     * @return The graph or a parse error.
+     * @return The graph or the parse errors.
      */
     @PostMapping(value = "/parse", consumes = MediaType.TEXT_PLAIN_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize(AuthConstants.CRUD_AUTHORITY)
@@ -40,15 +43,18 @@ public class DfmPreviewController {
     public ResponseEntity<?> parse(@RequestBody String source) {
         if (source.length() > MAX_SOURCE_LENGTH)
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(new DfmParseErrorDto("The DFM model must not exceed " + MAX_SOURCE_LENGTH + " characters.", null, null));
+                .body(new DfmParseErrorsDto(List.of(new DfmParseErrorDto(
+                    "The DFM model must not exceed " + MAX_SOURCE_LENGTH + " characters.", null, null))));
 
         try {
             return ResponseEntity.ok(toDto(source));
         } catch (DfmParseException ex) {
-            return ResponseEntity.badRequest().body(new DfmParseErrorDto(
-                ex.getMessage(),
-                ex.getLine() > 0 ? ex.getLine() : null,
-                ex.getColumn() > 0 ? ex.getColumn() : null));
+            return ResponseEntity.badRequest().body(new DfmParseErrorsDto(ex.getErrors().stream()
+                .map(error -> new DfmParseErrorDto(
+                    error.message(),
+                    error.line() > 0 ? error.line() : null,
+                    error.column() > 0 ? error.column() : null))
+                .toList()));
         }
     }
 

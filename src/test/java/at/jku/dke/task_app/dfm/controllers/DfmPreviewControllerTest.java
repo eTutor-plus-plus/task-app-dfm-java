@@ -2,8 +2,10 @@ package at.jku.dke.task_app.dfm.controllers;
 
 import at.jku.dke.task_app.dfm.dto.DfmGraphDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorDto;
+import at.jku.dke.task_app.dfm.dto.DfmParseErrorsDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -129,7 +131,7 @@ class DfmPreviewControllerTest {
         var response = controller.parse("hierarchy h { a; };\ndimension d {\n  x - {shared} h;\n};");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message().contains("only one connection"));
         assertEquals(3, error.line());
         assertEquals(16, error.column());
@@ -140,7 +142,7 @@ class DfmPreviewControllerTest {
         var response = controller.parse("fact A { x; };\nfact B { y; };");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message().contains("only have one fact"));
         assertEquals(2, error.line());
         assertEquals(1, error.column());
@@ -166,7 +168,7 @@ class DfmPreviewControllerTest {
         var response = controller.parse("dimension d { x - {shared} missing; };");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message().contains("Hierarchy missing is not declared"));
         assertEquals(1, error.line());
         assertEquals(28, error.column());
@@ -176,7 +178,7 @@ class DfmPreviewControllerTest {
     void parseRejectsMultipleRecursiveConnection() {
         var response = controller.parse("dimension D {\n  a =[role]= a;\n};");
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message().contains("recursive connection cannot be multiple"));
         assertEquals(2, error.line());
         assertEquals(14, error.column());
@@ -186,7 +188,7 @@ class DfmPreviewControllerTest {
     void parseRejectsRecursiveConnectionWithoutConvergence() {
         var response = controller.parse("dimension D {\n  a - a;\n};");
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message().contains("recursive connection must be a convergence; write 'a -> a'"));
         assertEquals(2, error.line());
         assertEquals(7, error.column());
@@ -197,8 +199,34 @@ class DfmPreviewControllerTest {
         var response = controller.parse("not a valid DFM model");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        var error = assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var error = firstError(response);
         assertTrue(error.message() != null && !error.message().isBlank());
+    }
+
+    @Test
+    void parseReturnsAllErrorsOfTheModel() {
+        var response = controller.parse("fact F { a b; c; d e; };\ndimension D { x y; };");
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        var errors = assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors();
+        assertEquals(3, errors.size());
+        assertEquals(1, errors.get(0).line());
+        assertEquals(12, errors.get(0).column());
+        assertEquals(1, errors.get(1).line());
+        assertEquals(20, errors.get(1).column());
+        assertEquals(2, errors.get(2).line());
+        assertEquals(17, errors.get(2).column());
+        errors.forEach(error -> assertTrue(!error.message().contains("(line"), error.message()));
+    }
+
+    @Test
+    void parseReturnsNoPositionForEmptyModel() {
+        var response = controller.parse("  ");
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        var error = firstError(response);
+        assertNull(error.line());
+        assertNull(error.column());
     }
 
     @Test
@@ -206,6 +234,12 @@ class DfmPreviewControllerTest {
         var response = controller.parse("x".repeat(5001));
 
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
-        assertInstanceOf(DfmParseErrorDto.class, response.getBody());
+        var errors = assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors();
+        assertEquals(1, errors.size());
+        assertNull(errors.get(0).line());
+    }
+
+    private static DfmParseErrorDto firstError(ResponseEntity<?> response) {
+        return assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors().get(0);
     }
 }
