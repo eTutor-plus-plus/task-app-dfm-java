@@ -105,7 +105,7 @@ public class EvaluationService {
             messageSource.getMessage("criterium.syntax", null, locale),
             null,
             valid,
-            valid ? messageSource.getMessage("criterium.syntax.valid.dfm", null, locale) : formatErrors(parseError)));
+            valid ? messageSource.getMessage("criterium.syntax.valid.dfm", null, locale) : formatErrors(parseError, locale)));
 
         boolean correct = valid && modelsEqual(expected, actual);
         BigDecimal points = BigDecimal.ZERO;
@@ -147,9 +147,9 @@ public class EvaluationService {
     }
 
     // The feedback is shown as HTML and the messages contain names from the submission.
-    private static String formatErrors(DfmParseException exception) {
+    private static String formatErrors(DfmParseException exception, Locale locale) {
         return exception.getErrors().stream()
-            .map(error -> HtmlUtils.htmlEscape(error.toString()))
+            .map(error -> HtmlUtils.htmlEscape(error.toString(locale)))
             .collect(Collectors.joining("<br>"));
     }
 
@@ -157,7 +157,8 @@ public class EvaluationService {
         try {
             var png = visualizationService.renderPng(elements);
             return "<img src=\"data:image/png;base64," + Base64.getEncoder().encodeToString(png)
-                + "\" alt=\"DFM-Diagramm\">";
+                + "\" alt=\"" + HtmlUtils.htmlEscape(messageSource.getMessage("criterium.visualization.alt", null, locale))
+                + "\">";
         } catch (RuntimeException | LinkageError ex) {
             LOG.error("Could not generate DFM diagram", ex);
             return "<p>" + HtmlUtils.htmlEscape(messageSource.getMessage("criterium.visualization.error", null, locale)) + "</p>";
@@ -187,7 +188,7 @@ public class EvaluationService {
                 feedback = messageSource.getMessage(
                     passed ? "criterium.evaluation.passed" : "criterium.evaluation.notMet", null, locale);
             } catch (DfmParseException ex) {
-                feedback = formatErrors(ex);
+                feedback = formatErrors(ex, locale);
             }
             if (passed) {
                 points = points.add(criterion.getPoints());

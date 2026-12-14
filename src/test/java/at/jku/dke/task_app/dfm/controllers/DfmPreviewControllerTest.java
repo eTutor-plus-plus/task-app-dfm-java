@@ -4,8 +4,14 @@ import at.jku.dke.task_app.dfm.dto.DfmGraphDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorsDto;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.MessageSource;
+import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -13,7 +19,23 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DfmPreviewControllerTest {
-    private final DfmPreviewController controller = new DfmPreviewController();
+    private final DfmPreviewController delegate = new DfmPreviewController(messages());
+    private final Preview controller = new Preview();
+
+    // calls without the Accept-Language header
+    private final class Preview {
+        ResponseEntity<?> parse(String source) {
+            return delegate.parse(source, null);
+        }
+    }
+
+    private static MessageSource messages() {
+        var source = new ReloadableResourceBundleMessageSource();
+        source.setBasenames("classpath:messages");
+        source.setDefaultEncoding(StandardCharsets.UTF_8.name());
+        source.setFallbackToSystemLocale(false);
+        return source;
+    }
 
     @Test
     void parseReturnsGraphForValidModel() {
@@ -241,5 +263,47 @@ class DfmPreviewControllerTest {
 
     private static DfmParseErrorDto firstError(ResponseEntity<?> response) {
         return assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors().get(0);
+    }
+
+    @Test
+    void parseReturnsEnglishErrorsWithoutLanguageHeader() {
+        var error = firstError(delegate.parse("fact F { a b; };", null));
+
+        assertEquals("Expected ';' after fact field. At token b.", error.message());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"de", "de-AT", "de-DE,de;q=0.9,en;q=0.8", "fr;q=0.9, de;q=0.8"})
+    void parseReturnsGermanErrorsForGermanLanguageHeader(String header) {
+        var response = delegate.parse("fact F { a b; };", header);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        var error = firstError(response);
+        assertEquals("Nach dem Faktfeld wurde ';' erwartet. Beim Token b.", error.message());
+        assertEquals(1, error.line());
+        assertEquals(12, error.column());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "en-US,de;q=0.5", "fr", "*", "", "  ", "not a language;;q=x", "de;q=0"})
+    void parseReturnsEnglishErrorsForOtherOrInvalidLanguageHeaders(String header) {
+        var error = firstError(delegate.parse("fact F { a b; };", header));
+
+        assertEquals("Expected ';' after fact field. At token b.", error.message());
+    }
+
+    @Test
+    void parseTranslatesAllErrorsAndTheSizeLimit() {
+        var errors = assertInstanceOf(DfmParseErrorsDto.class,
+            delegate.parse("fact F { a b; c; d e; };\ndimension D { x y; };", "de").getBody()).errors();
+        var tooLarge = delegate.parse("x".repeat(5001), "de");
+
+        assertEquals(3, errors.size());
+        errors.forEach(error -> assertTrue(error.message().contains("wurde") && error.message().contains("erwartet"),
+            error.message()));
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, tooLarge.getStatusCode());
+        assertEquals("Das DFM-Modell darf höchstens 5000 Zeichen enthalten.", firstError(tooLarge).message());
+        assertEquals("The DFM model must not exceed 5000 characters.",
+            firstError(delegate.parse("x".repeat(5001), "en")).message());
     }
 }

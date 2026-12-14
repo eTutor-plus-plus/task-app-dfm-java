@@ -9,16 +9,20 @@ import at.jku.dke.task_app.dfm.dto.DfmGraphDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorDto;
 import at.jku.dke.task_app.dfm.dto.DfmParseErrorsDto;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import org.springframework.context.MessageSource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Controller that provides a graph preview of DFM models.
@@ -27,34 +31,61 @@ import java.util.List;
 @RequestMapping("/api/dfm")
 public class DfmPreviewController {
     private static final int MAX_SOURCE_LENGTH = 5000;
+    private static final List<Locale> SUPPORTED_LOCALES = List.of(Locale.ENGLISH, Locale.GERMAN);
 
     private final DfmParser parser = new DfmParser();
     private final DfmGraphBuilder graphBuilder = new DfmGraphBuilder();
+    private final MessageSource messageSource;
+
+    /**
+     * Creates a new instance of class {@link DfmPreviewController}.
+     *
+     * @param messageSource The message source.
+     */
+    public DfmPreviewController(MessageSource messageSource) {
+        this.messageSource = messageSource;
+    }
 
     /**
      * Parses the DFM model and returns its graph representation.
      *
-     * @param source The DFM model.
+     * @param source         The DFM model.
+     * @param acceptLanguage The language of the error messages (header {@code Accept-Language}); English if absent,
+     *                       invalid or not supported.
      * @return The graph or the parse errors.
      */
     @PostMapping(value = "/parse", consumes = MediaType.TEXT_PLAIN_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize(AuthConstants.CRUD_AUTHORITY)
     @SecurityRequirement(name = AuthConstants.API_KEY_REQUIREMENT)
-    public ResponseEntity<?> parse(@RequestBody String source) {
+    public ResponseEntity<?> parse(@RequestBody String source,
+                                   @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        var locale = resolveLocale(acceptLanguage);
         if (source.length() > MAX_SOURCE_LENGTH)
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body(new DfmParseErrorsDto(List.of(new DfmParseErrorDto(
-                    "The DFM model must not exceed " + MAX_SOURCE_LENGTH + " characters.", null, null))));
+                    messageSource.getMessage("preview.tooLarge", new Object[]{String.valueOf(MAX_SOURCE_LENGTH)}, locale),
+                    null, null))));
 
         try {
             return ResponseEntity.ok(toDto(source));
         } catch (DfmParseException ex) {
             return ResponseEntity.badRequest().body(new DfmParseErrorsDto(ex.getErrors().stream()
                 .map(error -> new DfmParseErrorDto(
-                    error.message(),
+                    error.message(locale),
                     error.line() > 0 ? error.line() : null,
                     error.column() > 0 ? error.column() : null))
                 .toList()));
+        }
+    }
+
+    private static Locale resolveLocale(String acceptLanguage) {
+        if (acceptLanguage == null || acceptLanguage.isBlank())
+            return Locale.ENGLISH;
+        try {
+            var match = Locale.lookup(Locale.LanguageRange.parse(acceptLanguage), SUPPORTED_LOCALES);
+            return match == null ? Locale.ENGLISH : match;
+        } catch (IllegalArgumentException ex) {
+            return Locale.ENGLISH;
         }
     }
 

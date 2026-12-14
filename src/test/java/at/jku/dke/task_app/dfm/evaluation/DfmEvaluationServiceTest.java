@@ -76,6 +76,44 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void reportsSyntaxErrorsInTheLanguageOfTheSubmission() {
+        var german = service.evaluateDfm("fact Sales { profit; };", "fact Sales { a b; c d; };",
+            BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.GERMAN);
+        var other = service.evaluateDfm("fact Sales { profit; };", "fact Sales { a b; c d; };",
+            BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.FRENCH);
+
+        var feedback = german.criteria().get(0).feedback();
+        assertEquals(2, feedback.split("<br>").length, feedback);
+        assertTrue(feedback.startsWith("Nach dem Faktfeld wurde &#39;;&#39; erwartet."), feedback);
+        assertTrue(feedback.contains("(Zeile 1, Spalte 16)"), feedback);
+        assertTrue(feedback.contains("(Zeile 1, Spalte 21)"), feedback);
+        assertTrue(other.criteria().get(0).feedback().contains("(line 1, column 16)"));
+    }
+
+    @Test
+    void reportsSyntaxErrorsOfAnEvaluationCriterionInTheLanguageOfTheSubmission() {
+        var criterion = new DfmEvaluationCriterion("Fact", BigDecimal.TEN, "fact Sales { a b; };", false, false);
+        var model = "fact Sales { profit; };";
+
+        var german = service.evaluateDfm(model, model, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.GERMAN,
+            java.util.List.of(criterion));
+        var english = service.evaluateDfm(model, model, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH,
+            java.util.List.of(criterion));
+
+        assertTrue(german.criteria().get(0).feedback().contains("Nach dem Faktfeld"));
+        assertTrue(english.criteria().get(0).feedback().contains("Expected &#39;;&#39; after fact field."));
+    }
+
+    @Test
+    void usesTheGermanTextForTheDiagramAlternativeText() {
+        var source = "fact Sales { profit; };";
+
+        var result = service.evaluateDfm(source, source, BigDecimal.TEN, SubmissionMode.SUBMIT, 1, Locale.GERMAN);
+
+        assertTrue(result.criteria().stream().anyMatch(criterion -> criterion.feedback().endsWith("alt=\"DFM-Diagramm\">")));
+    }
+
+    @Test
     void reportsAllSyntaxErrorsAsEscapedHtmlLines() {
         var result = service.evaluateDfm(
             "fact Sales { profit; };",
@@ -102,9 +140,9 @@ class DfmEvaluationServiceTest {
             .toList();
         assertEquals(1, visualizations.size());
         var feedback = visualizations.get(0).feedback();
-        assertTrue(feedback.endsWith("\" alt=\"DFM-Diagramm\">"));
+        assertTrue(feedback.endsWith("\" alt=\"DFM diagram\">"));
         var base64 = feedback.substring("<img src=\"data:image/png;base64,".length(),
-            feedback.length() - "\" alt=\"DFM-Diagramm\">".length());
+            feedback.length() - "\" alt=\"DFM diagram\">".length());
         var png = java.util.Base64.getDecoder().decode(base64);
         assertEquals((byte) 0x89, png[0]);
         assertEquals("PNG", new String(png, 1, 3, StandardCharsets.US_ASCII));
