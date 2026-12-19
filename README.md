@@ -12,6 +12,11 @@ Task-App repositories should start with `task-app-` and end with the task type (
 
 In development environment, the API documentation is available at http://localhost:8081/docs.
 
+For task administration, `POST /api/dfm/parse` checks a complete model and returns its graph.
+`POST /api/dfm/parse-fragment` checks an evaluation-criterion fragment using the same rules as task creation
+and returns HTTP 204 without a graph. Both accept `text/plain` up to 5000 characters and return all parse errors
+with positions on HTTP 400, or an error on HTTP 413. Error messages follow `Accept-Language` (`de` or `en`).
+
 In order to run the application in development environment, the `dev` profile must be activated. 
 This can be done by setting the environment variable `SPRING_PROFILES_ACTIVE` to `dev` or by setting the profile in the IDE run configuration.
 

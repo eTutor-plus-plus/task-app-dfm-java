@@ -9,7 +9,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.MessageSource;
 import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.nio.charset.StandardCharsets;
 
@@ -17,6 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class DfmPreviewControllerTest {
     private final DfmPreviewController delegate = new DfmPreviewController(messages());
@@ -41,7 +47,7 @@ class DfmPreviewControllerTest {
     void parseReturnsGraphForValidModel() {
         var response = controller.parse("""
             fact Sales { Revenue; {descriptive} Salesperson; };
-            dimension Time { Day - Month - Year; };
+            dimension Time { Time - Day - Month - Year; };
             Sales - Time;
             """);
 
@@ -60,7 +66,7 @@ class DfmPreviewControllerTest {
         var response = controller.parse("""
             // model
             fact Sales { Revenue; }; // measure
-            dimension Time { Day - Month; };
+            dimension Time { Time - Month; };
             Sales - Time; // connection
             """);
 
@@ -150,7 +156,7 @@ class DfmPreviewControllerTest {
 
     @Test
     void parseRejectsHierarchyWithASingleIncomingConnection() {
-        var response = controller.parse("hierarchy h { a; };\ndimension d {\n  x - {shared} h;\n};");
+        var response = controller.parse("hierarchy h { a; };\ndimension d {\n  d - {shared} h;\n};");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
@@ -187,7 +193,7 @@ class DfmPreviewControllerTest {
 
     @Test
     void parseReturnsPositionForUndeclaredHierarchy() {
-        var response = controller.parse("dimension d { x - {shared} missing; };");
+        var response = controller.parse("dimension d { d - {shared} missing; };");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
@@ -198,7 +204,7 @@ class DfmPreviewControllerTest {
 
     @Test
     void parseRejectsMultipleRecursiveConnection() {
-        var response = controller.parse("dimension D {\n  a =[role]= a;\n};");
+        var response = controller.parse("dimension a {\n  a =[role]= a;\n};");
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
         assertTrue(error.message().contains("recursive connection cannot be multiple"));
@@ -208,7 +214,7 @@ class DfmPreviewControllerTest {
 
     @Test
     void parseRejectsRecursiveConnectionWithoutConvergence() {
-        var response = controller.parse("dimension D {\n  a - a;\n};");
+        var response = controller.parse("dimension a {\n  a - a;\n};");
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
         assertTrue(error.message().contains("recursive connection must be a convergence; write 'a -> a'"));
@@ -259,6 +265,45 @@ class DfmPreviewControllerTest {
         var errors = assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors();
         assertEquals(1, errors.size());
         assertNull(errors.get(0).line());
+    }
+
+    @Test
+    void fragmentEndpointAcceptsFragmentsThatAreNotCompleteModels() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(delegate).build();
+        var source = "hierarchy h { a; }; dimension d { d - {shared} h; };";
+
+        assertEquals(HttpStatus.BAD_REQUEST, controller.parse(source).getStatusCode());
+        mvc.perform(post("/api/dfm/parse-fragment").contentType(MediaType.TEXT_PLAIN).content(source))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+        assertEquals(HttpStatus.NO_CONTENT, delegate.parseFragment(
+            "fact F { x; }; dimension D { D - level; };", null).getStatusCode());
+        assertEquals(HttpStatus.NO_CONTENT, delegate.parseFragment("hierarchy h { a; };", null).getStatusCode());
+    }
+
+    @Test
+    void fragmentEndpointReturnsLocalizedErrorsAndSizeLimit() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(delegate).build();
+        mvc.perform(post("/api/dfm/parse-fragment").contentType(MediaType.TEXT_PLAIN)
+                .header("Accept-Language", "de").content("fact F { a b; c; d e; };"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors.length()").value(2))
+            .andExpect(jsonPath("$.errors[0].message").value("Nach dem Faktfeld wurde ';' erwartet. Beim Token b."))
+            .andExpect(jsonPath("$.errors[0].line").value(1))
+            .andExpect(jsonPath("$.errors[0].column").value(12));
+        mvc.perform(post("/api/dfm/parse-fragment").contentType(MediaType.TEXT_PLAIN)
+                .header("Accept-Language", "de").content("x".repeat(5001)))
+            .andExpect(status().isPayloadTooLarge())
+            .andExpect(jsonPath("$.errors[0].message")
+                .value("Das DFM-Modell darf höchstens 5000 Zeichen enthalten."));
+    }
+
+    @Test
+    void fragmentEndpointStillEnforcesModelRules() {
+        var response = delegate.parseFragment("dimension Time { day - month; };", "en");
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertTrue(firstError(response).message().contains("must start"));
     }
 
     private static DfmParseErrorDto firstError(ResponseEntity<?> response) {

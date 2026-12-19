@@ -59,6 +59,25 @@ public class DfmPreviewController {
     @SecurityRequirement(name = AuthConstants.API_KEY_REQUIREMENT)
     public ResponseEntity<?> parse(@RequestBody String source,
                                    @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        return process(source, acceptLanguage, false);
+    }
+
+    /**
+     * Validates a model fragment using the same rules as evaluation criteria, without building a graph.
+     *
+     * @param source         The DFM fragment.
+     * @param acceptLanguage The language of the error messages.
+     * @return No content if valid, otherwise the parse errors.
+     */
+    @PostMapping(value = "/parse-fragment", consumes = MediaType.TEXT_PLAIN_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize(AuthConstants.CRUD_AUTHORITY)
+    @SecurityRequirement(name = AuthConstants.API_KEY_REQUIREMENT)
+    public ResponseEntity<?> parseFragment(@RequestBody String source,
+                                           @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        return process(source, acceptLanguage, true);
+    }
+
+    private ResponseEntity<?> process(String source, String acceptLanguage, boolean fragment) {
         var locale = resolveLocale(acceptLanguage);
         if (source.length() > MAX_SOURCE_LENGTH)
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
@@ -67,6 +86,10 @@ public class DfmPreviewController {
                     null, null))));
 
         try {
+            if (fragment) {
+                parser.parseFragment(source);
+                return ResponseEntity.noContent().build();
+            }
             return ResponseEntity.ok(toDto(source));
         } catch (DfmParseException ex) {
             return ResponseEntity.badRequest().body(new DfmParseErrorsDto(ex.getErrors().stream()

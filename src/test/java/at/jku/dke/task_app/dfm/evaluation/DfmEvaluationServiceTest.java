@@ -48,14 +48,14 @@ class DfmEvaluationServiceTest {
 
     @Test
     void connectionDescriptionsAreRelevantForGrading() {
-        var solution = "fact S { m; }; dimension C { customer -[customercity]- city; }; S - C;";
+        var solution = "fact S { m; }; dimension customer { customer -[customercity]- city; }; S - customer;";
 
         var same = service.evaluateDfm(solution, solution, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
         var otherLabel = service.evaluateDfm(solution,
-            "fact S { m; }; dimension C { customer -[livesin]- city; }; S - C;",
+            "fact S { m; }; dimension customer { customer -[livesin]- city; }; S - customer;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
         var noLabel = service.evaluateDfm(solution,
-            "fact S { m; }; dimension C { customer - city; }; S - C;",
+            "fact S { m; }; dimension customer { customer - city; }; S - customer;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
 
         assertEquals(BigDecimal.TEN, same.points());
@@ -180,12 +180,12 @@ class DfmEvaluationServiceTest {
 
     @Test
     void factDimensionConnectionDescriptionsAreRelevantForGrading() {
-        var solution = "fact S { m; }; dimension T { d; }; S -[soldat]- T;";
+        var solution = "fact S { m; }; dimension T { T; }; S -[soldat]- T;";
 
         var same = service.evaluateDfm(solution, solution, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
-        var otherLabel = service.evaluateDfm(solution, "fact S { m; }; dimension T { d; }; S -[x]- T;",
+        var otherLabel = service.evaluateDfm(solution, "fact S { m; }; dimension T { T; }; S -[x]- T;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
-        var noLabel = service.evaluateDfm(solution, "fact S { m; }; dimension T { d; }; S - T;",
+        var noLabel = service.evaluateDfm(solution, "fact S { m; }; dimension T { T; }; S - T;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
 
         assertEquals(BigDecimal.TEN, same.points());
@@ -195,9 +195,9 @@ class DfmEvaluationServiceTest {
 
     @Test
     void namesAreComparedCaseInsensitivelyForGrading() {
-        var solution = "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Day - Month; Day - Week; };"
+        var solution = "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Time - Month; Time - Week; };"
             + " Sales -[Sold]- Time;";
-        var input = "FACT sales { PROFIT; {descriptive} CLERK; }; DIMENSION TIME { day - WEEK; DAY - month; };"
+        var input = "FACT sales { PROFIT; {descriptive} CLERK; }; DIMENSION TIME { time - WEEK; TIME - month; };"
             + " SALES -[sold]- time;";
 
         var result = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
@@ -213,10 +213,10 @@ class DfmEvaluationServiceTest {
         var criteria = java.util.List.of(
             new DfmEvaluationCriterion("Fact", BigDecimal.valueOf(5), "fact Sales { profit; };", false, false),
             new DfmEvaluationCriterion("Dimension", BigDecimal.valueOf(5),
-                "dimension Time { day - month; };", false, false));
+                "dimension Time { Time - month; };", false, false));
 
-        var result = service.evaluateDfm("fact Sales { profit; }; dimension Time { day - month; }; Sales - Time;",
-            "fact SALES { PROFIT; }; dimension TIME { DAY - Month; }; sales - time;",
+        var result = service.evaluateDfm("fact Sales { profit; }; dimension Time { Time - month; }; Sales - Time;",
+            "fact SALES { PROFIT; }; dimension TIME { time - Month; }; sales - time;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH, criteria);
 
         assertEquals(BigDecimal.TEN, result.points());
@@ -224,7 +224,7 @@ class DfmEvaluationServiceTest {
 
     @Test
     void factConnectionOptionalityMultiplicityAndRolesAreRelevantForGrading() {
-        var prefix = "fact S { m; }; dimension T { d; }; ";
+        var prefix = "fact S { m; }; dimension T { T; }; ";
         var solution = prefix + "S (-[shipping]-) T; S =[billing]= T;";
         var same = service.evaluateDfm(solution, prefix + "S =[billing]= T; S (-[shipping]-) T;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
@@ -249,9 +249,9 @@ class DfmEvaluationServiceTest {
     @Test
     void partialFactCriterionFindsMatchingAssignmentIndependentOfDimensionOrder() {
         var criterion = new DfmEvaluationCriterion("Connections", BigDecimal.TEN,
-            "fact S { m; }; dimension Base { a - b; }; dimension Full { a - b; a - c; }; S - Base; S - Full;",
+            "fact S { m; }; dimension Base { Base - b; }; dimension Full { Full - b; Full - c; }; S - Base; S - Full;",
             true, false);
-        var actual = "fact S { m; }; dimension Full { a - b; a - c; }; dimension Base { a - b; }; S - Full; S - Base;";
+        var actual = "fact S { m; }; dimension Full { Full - b; Full - c; }; dimension Base { Base - b; }; S - Full; S - Base;";
         var result = service.evaluateDfm("fact S { m; };", actual,
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH, java.util.List.of(criterion));
         assertEquals(BigDecimal.TEN, result.points());
@@ -259,8 +259,8 @@ class DfmEvaluationServiceTest {
 
     @Test
     void factCriterionDistinguishesSharedFromSeparateDimensions() {
-        var expected = "fact F { m; }; dimension D { d - city; }; F -[shipping]- D; F -[billing]- D;";
-        var separate = "fact F { m; }; dimension D1 { d - city; }; dimension D2 { d - city; }; "
+        var expected = "fact F { m; }; dimension D { D - city; }; F -[shipping]- D; F -[billing]- D;";
+        var separate = "fact F { m; }; dimension D1 { D1 - city; }; dimension D2 { D2 - city; }; "
             + "F -[shipping]- D1; F -[billing]- D2;";
         var criterion = new DfmEvaluationCriterion("Dimension roles", BigDecimal.TEN, expected, true, false);
         var result = service.evaluateDfm(expected, separate, BigDecimal.TEN, SubmissionMode.SUBMIT, 0,
@@ -276,15 +276,15 @@ class DfmEvaluationServiceTest {
     @Test
     void dimensionCriterionIgnoresFactConnectionDescription() {
         var criteria = java.util.List.of(
-            new DfmEvaluationCriterion("Dimension", BigDecimal.TEN, "dimension T { d; };", false, false),
+            new DfmEvaluationCriterion("Dimension", BigDecimal.TEN, "dimension T { T; };", false, false),
             new DfmEvaluationCriterion("Connection", BigDecimal.TEN,
-                "fact S { m; }; dimension T { d; }; S -[soldat]- T;", false, false));
+                "fact S { m; }; dimension T { T; }; S -[soldat]- T;", false, false));
 
-        var withLabel = service.evaluateDfm("fact S { m; }; dimension T { d; }; S -[soldat]- T;",
-            "fact S { m; }; dimension T { d; }; S -[soldat]- T;",
+        var withLabel = service.evaluateDfm("fact S { m; }; dimension T { T; }; S -[soldat]- T;",
+            "fact S { m; }; dimension T { T; }; S -[soldat]- T;",
             BigDecimal.valueOf(20), SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria);
-        var withoutLabel = service.evaluateDfm("fact S { m; }; dimension T { d; }; S -[soldat]- T;",
-            "fact S { m; }; dimension T { d; }; S - T;",
+        var withoutLabel = service.evaluateDfm("fact S { m; }; dimension T { T; }; S -[soldat]- T;",
+            "fact S { m; }; dimension T { T; }; S - T;",
             BigDecimal.valueOf(20), SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria);
 
         assertEquals(BigDecimal.valueOf(20), withLabel.points());
