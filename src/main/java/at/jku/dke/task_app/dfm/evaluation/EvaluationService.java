@@ -90,40 +90,54 @@ public class EvaluationService {
                                   SubmissionMode mode, int feedbackLevel, Locale locale,
                                   List<DfmEvaluationCriterion> evaluationCriteria) {
         List<CriterionDto> criteria = new ArrayList<>();
-        List<AbstractElement> expected = null;
+        var expected = parser.parse(solution);
         List<AbstractElement> actual = null;
         DfmParseException parseError = null;
         try {
-            expected = parser.parse(solution);
             actual = parser.parse(input);
         } catch (DfmParseException ex) {
             parseError = ex;
         }
 
         boolean valid = parseError == null;
+        boolean run = mode == SubmissionMode.RUN;
+        var details = new DfmFeedback(messageSource, locale, run && feedbackLevel > 0 ? 1 : feedbackLevel, expected);
+        String syntax;
+        if (valid) {
+            syntax = messageSource.getMessage("criterium.syntax.valid.dfm", null, locale);
+        } else if (feedbackLevel == 0) {
+            syntax = messageSource.getMessage("criterium.syntax.invalid.dfm", null, locale);
+        } else {
+            syntax = details.syntax(parseError);
+        }
         criteria.add(new CriterionDto(
             messageSource.getMessage("criterium.syntax", null, locale),
-            null,
-            valid,
-            valid ? messageSource.getMessage("criterium.syntax.valid.dfm", null, locale) : formatErrors(parseError, locale)));
+            null, valid, syntax));
 
         boolean correct = valid && modelsEqual(expected, actual);
         BigDecimal points = BigDecimal.ZERO;
         if (valid && !evaluationCriteria.isEmpty()) {
-            criteria.remove(0);
-            points = evaluateCriteria(evaluationCriteria, actual, criteria, feedbackLevel, locale);
+            if (run && feedbackLevel > 0) {
+                criteria.clear();
+            }
+            points = evaluateCriteria(evaluationCriteria, actual, criteria, feedbackLevel, locale, details);
             correct = points.compareTo(maxPoints) == 0;
         }
-        if (valid && feedbackLevel > 0) {
+        if (valid) {
             criteria.add(new CriterionDto(
                 messageSource.getMessage("criterium.visualization", null, locale), null, true,
                 generateImage(actual, locale)));
         }
         String feedback;
         switch (mode) {
-            case RUN -> feedback = messageSource.getMessage("input", new Object[]{input}, locale);
-            case DIAGNOSE -> {
-                feedback = messageSource.getMessage(correct ? "correct" : "incorrect", null, locale);
+            case RUN -> {
+                feedback = feedbackLevel == 0 ? "" : messageSource.getMessage("input", new Object[]{input}, locale);
+                if (feedbackLevel == 0) {
+                    points = BigDecimal.ZERO;
+                }
+            }
+            case DIAGNOSE, SUBMIT -> {
+                feedback = feedbackLevel == 0 ? "" : messageSource.getMessage(correct ? "correct" : "incorrect", null, locale);
                 if (correct) {
                     points = maxPoints;
                 }
@@ -132,13 +146,8 @@ public class EvaluationService {
                         messageSource.getMessage("criterium.value", null, locale),
                         correct ? maxPoints : BigDecimal.ZERO,
                         correct,
-                        messageSource.getMessage(correct ? "criterium.value.equals.dfm" : "criterium.value.different.dfm", null, locale)));
-                }
-            }
-            case SUBMIT -> {
-                feedback = messageSource.getMessage(correct ? "correct" : "incorrect", null, locale);
-                if (correct) {
-                    points = maxPoints;
+                        messageSource.getMessage(correct ? "criterium.value.equals.dfm" : "criterium.value.different.dfm", null, locale)
+                            + (correct ? "" : details.compare(actual, expected, false, false))));
                 }
             }
             default -> throw new IllegalStateException("Unexpected value: " + mode);
@@ -167,7 +176,7 @@ public class EvaluationService {
 
     private BigDecimal evaluateCriteria(List<DfmEvaluationCriterion> evaluationCriteria,
                                         List<AbstractElement> actual, List<CriterionDto> result,
-                                        int feedbackLevel, Locale locale) {
+                                        int feedbackLevel, Locale locale, DfmFeedback details) {
         BigDecimal points = BigDecimal.ZERO;
         for (var criterion : evaluationCriteria) {
             boolean passed = false;
@@ -177,16 +186,20 @@ public class EvaluationService {
                 // a declaration that another element of the subtree refers to only makes the reference
                 // resolvable; its content is checked by a criterion of its own
                 var referenced = referencedHierarchies(expected);
-                passed = expected.stream()
+                var failed = expected.stream()
                     .filter(element -> !(element instanceof HierarchyDefinitionElement
                         && referenced.contains(DfmNames.key(element.getName()))))
-                    .allMatch(element ->
-                        findElement(element, actual)
+                    .filter(element ->
+                        !findElement(element, actual)
                             .map(candidate -> matches(candidate, element, criterion.isPartialSolution(),
                                 criterion.isAllowIncorrectFactClass()))
-                            .orElse(false));
+                            .orElse(false)).toList();
+                passed = failed.isEmpty();
                 feedback = messageSource.getMessage(
                     passed ? "criterium.evaluation.passed" : "criterium.evaluation.notMet", null, locale);
+                if (!passed) {
+                    feedback += details.compare(actual, failed, true, criterion.isPartialSolution());
+                }
             } catch (DfmParseException ex) {
                 feedback = formatErrors(ex, locale);
             }

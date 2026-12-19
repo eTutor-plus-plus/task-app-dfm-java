@@ -105,7 +105,9 @@ class SubmissionControllerTest {
             .body("grading.maxPoints", equalTo(2f))
             .body("grading.points", equalTo(2f))
             .body("grading.generalFeedback", any(String.class))
-            .body("grading.criteria", hasSize(2));
+            .body("grading.criteria", hasSize(3))
+            .body("grading.criteria[1].feedback", startsWith("<img src=\"data:image/png;base64,"))
+            .body("grading.criteria[2].feedback", equalTo("Das eingereichte DFM-Modell entspricht der Lösung."));
     }
 
     @Test

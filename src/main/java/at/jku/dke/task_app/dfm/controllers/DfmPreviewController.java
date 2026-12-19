@@ -83,7 +83,7 @@ public class DfmPreviewController {
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body(new DfmParseErrorsDto(List.of(new DfmParseErrorDto(
                     messageSource.getMessage("preview.tooLarge", new Object[]{String.valueOf(MAX_SOURCE_LENGTH)}, locale),
-                    null, null))));
+                    null, null, "INPUT_TOO_LARGE", null, null, null, null))));
 
         try {
             if (fragment) {
@@ -96,7 +96,10 @@ public class DfmPreviewController {
                 .map(error -> new DfmParseErrorDto(
                     error.message(locale),
                     error.line() > 0 ? error.line() : null,
-                    error.column() > 0 ? error.column() : null))
+                    error.column() > 0 ? error.column() : null, error.code(),
+                    error.endLine() > 0 ? error.endLine() : null,
+                    error.endColumn() > 0 ? error.endColumn() : null,
+                    error.sourceFragment(), error.suggestedCorrection()))
                 .toList()));
         }
     }

@@ -197,7 +197,7 @@ class DfmPreviewControllerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
-        assertTrue(error.message().contains("Hierarchy missing is not declared"));
+        assertTrue(error.message().contains("Hierarchy 'missing' is not declared"));
         assertEquals(1, error.line());
         assertEquals(28, error.column());
     }
@@ -239,9 +239,9 @@ class DfmPreviewControllerTest {
         var errors = assertInstanceOf(DfmParseErrorsDto.class, response.getBody()).errors();
         assertEquals(3, errors.size());
         assertEquals(1, errors.get(0).line());
-        assertEquals(12, errors.get(0).column());
+        assertEquals(11, errors.get(0).column());
         assertEquals(1, errors.get(1).line());
-        assertEquals(20, errors.get(1).column());
+        assertEquals(19, errors.get(1).column());
         assertEquals(2, errors.get(2).line());
         assertEquals(17, errors.get(2).column());
         errors.forEach(error -> assertTrue(!error.message().contains("(line"), error.message()));
@@ -288,9 +288,12 @@ class DfmPreviewControllerTest {
                 .header("Accept-Language", "de").content("fact F { a b; c; d e; };"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.length()").value(2))
-            .andExpect(jsonPath("$.errors[0].message").value("Nach dem Faktfeld wurde ';' erwartet. Beim Token b."))
+            .andExpect(jsonPath("$.errors[0].message").value("Nach dem Faktfeld wurde ';' erwartet."))
             .andExpect(jsonPath("$.errors[0].line").value(1))
-            .andExpect(jsonPath("$.errors[0].column").value(12));
+            .andExpect(jsonPath("$.errors[0].column").value(11))
+            .andExpect(jsonPath("$.errors[0].endColumn").value(11))
+            .andExpect(jsonPath("$.errors[0].sourceFragment").value("a b;"))
+            .andExpect(jsonPath("$.errors[0].suggestedCorrection").value("a; b;"));
         mvc.perform(post("/api/dfm/parse-fragment").contentType(MediaType.TEXT_PLAIN)
                 .header("Accept-Language", "de").content("x".repeat(5001)))
             .andExpect(status().isPayloadTooLarge())
@@ -314,7 +317,7 @@ class DfmPreviewControllerTest {
     void parseReturnsEnglishErrorsWithoutLanguageHeader() {
         var error = firstError(delegate.parse("fact F { a b; };", null));
 
-        assertEquals("Expected ';' after fact field. At token b.", error.message());
+        assertEquals("Expected ';' after fact field.", error.message());
     }
 
     @ParameterizedTest
@@ -324,9 +327,9 @@ class DfmPreviewControllerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
-        assertEquals("Nach dem Faktfeld wurde ';' erwartet. Beim Token b.", error.message());
+        assertEquals("Nach dem Faktfeld wurde ';' erwartet.", error.message());
         assertEquals(1, error.line());
-        assertEquals(12, error.column());
+        assertEquals(11, error.column());
     }
 
     @ParameterizedTest
@@ -334,7 +337,7 @@ class DfmPreviewControllerTest {
     void parseReturnsEnglishErrorsForOtherOrInvalidLanguageHeaders(String header) {
         var error = firstError(delegate.parse("fact F { a b; };", header));
 
-        assertEquals("Expected ';' after fact field. At token b.", error.message());
+        assertEquals("Expected ';' after fact field.", error.message());
     }
 
     @Test

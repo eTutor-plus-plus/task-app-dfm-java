@@ -8,6 +8,24 @@ This project **can** be used as a template for new task apps. Replace the task t
 
 Task-App repositories should start with `task-app-` and end with the task type (e.g. `task-app-dfm`).
 
+## Feedback
+
+`DIAGNOSE` and `SUBMIT` use the same levels. Points are calculated independently of the feedback level.
+
+| Level | Feedback |
+| --- | --- |
+| 0 | Syntax status only, plus a PNG of the submission if parsing succeeded. |
+| 1 | Level 0 plus the overall verdict, parser diagnostics and generic criterion results (or a whole-model result without criteria). |
+| 2 | Level 1 plus one neutral example per distinct error category across the submission. |
+| 3 | Level 1 plus the affected input and solution fragments instead of examples. Criteria select the relevant parts of the full solution. For parser errors, the excerpt and optional local syntax correction come exclusively from the submission, never from the solution. |
+
+`RUN` at level 0 behaves like level 0 of `DIAGNOSE`/`SUBMIT`: syntax status and diagram only, no points or input echo. At levels 1–3 `RUN` keeps its input echo and existing diagnostics without hints or solution fragments. Valid input produces a diagram at every level.
+
+Level 3 labels each comparison with its fact, dimension or hierarchy. Independent mistakes have separate
+comparisons. A changed convergence or shared/cross reference can include a related path for context;
+recursive links remain local. A missing hierarchy declaration is grouped with its affected references.
+Only the branches selected by the criterion are shown, with spelling taken from the full solution.
+
 ## Development
 
 In development environment, the API documentation is available at http://localhost:8081/docs.
@@ -16,6 +34,9 @@ For task administration, `POST /api/dfm/parse` checks a complete model and retur
 `POST /api/dfm/parse-fragment` checks an evaluation-criterion fragment using the same rules as task creation
 and returns HTTP 204 without a graph. Both accept `text/plain` up to 5000 characters and return all parse errors
 with positions on HTTP 400, or an error on HTTP 413. Error messages follow `Accept-Language` (`de` or `en`).
+Core 1.16.0 provides `code`, `endLine`, `endColumn`, `sourceFragment` and `suggestedCorrection` alongside
+`message`, `line` and `column`. The end is exclusive; equal positions denote an insertion. Positions,
+excerpts and repairs may be absent. Render source and corrections as plain text.
 
 In order to run the application in development environment, the `dev` profile must be activated. 
 This can be done by setting the environment variable `SPRING_PROFILES_ACTIVE` to `dev` or by setting the profile in the IDE run configuration.
