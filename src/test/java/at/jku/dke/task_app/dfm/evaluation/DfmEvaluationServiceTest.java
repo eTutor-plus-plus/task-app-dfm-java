@@ -84,7 +84,7 @@ class DfmEvaluationServiceTest {
 
         var feedback = german.criteria().get(0).feedback();
         assertEquals(2, feedback.split("<br>").length, feedback);
-        assertTrue(feedback.startsWith("Nach dem Faktfeld wurde &#39;;&#39; erwartet."), feedback);
+        assertTrue(feedback.startsWith("Nach dem Faktfeld fehlt &#39;;&#39;."), feedback);
         assertTrue(feedback.contains("(Zeile 1, Spalte 15)"), feedback);
         assertTrue(feedback.contains("(Zeile 1, Spalte 20)"), feedback);
         assertTrue(other.criteria().get(0).feedback().contains("(line 1, column 15)"));
@@ -101,7 +101,7 @@ class DfmEvaluationServiceTest {
             java.util.List.of(criterion));
 
         assertTrue(german.criteria().get(1).feedback().contains("Nach dem Faktfeld"));
-        assertTrue(english.criteria().get(1).feedback().contains("Expected &#39;;&#39; after fact field."));
+        assertTrue(english.criteria().get(1).feedback().contains("Expected &#39;;&#39; after the fact field."));
     }
 
     @Test
@@ -123,7 +123,7 @@ class DfmEvaluationServiceTest {
         var feedback = result.criteria().get(0).feedback();
         assertTrue(!result.criteria().get(0).passed());
         assertEquals(2, feedback.split("<br>").length, feedback);
-        assertTrue(feedback.startsWith("Expected &#39;;&#39; after fact field."), feedback);
+        assertTrue(feedback.startsWith("Expected &#39;;&#39; after the fact field."), feedback);
         assertTrue(feedback.contains("(line 1, column 15)"), feedback);
         assertTrue(feedback.contains("(line 1, column 20)"), feedback);
     }
@@ -650,7 +650,7 @@ class DfmEvaluationServiceTest {
                 BigDecimal.TEN, SubmissionMode.RUN, level, Locale.ENGLISH);
             assertEquals(1, invalid.criteria().size());
             var syntax = invalid.criteria().getFirst().feedback();
-            assertTrue(syntax.contains("after fact field") && !syntax.contains("<pre>"), syntax);
+            assertTrue(syntax.contains("after the fact field") && !syntax.contains("<pre>"), syntax);
         }
     }
 

@@ -288,7 +288,7 @@ class DfmPreviewControllerTest {
                 .header("Accept-Language", "de").content("fact F { a b; c; d e; };"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.length()").value(2))
-            .andExpect(jsonPath("$.errors[0].message").value("Nach dem Faktfeld wurde ';' erwartet."))
+            .andExpect(jsonPath("$.errors[0].message").value("Nach dem Faktfeld fehlt ';'."))
             .andExpect(jsonPath("$.errors[0].line").value(1))
             .andExpect(jsonPath("$.errors[0].column").value(11))
             .andExpect(jsonPath("$.errors[0].endColumn").value(11))
@@ -319,7 +319,7 @@ class DfmPreviewControllerTest {
     void parseReturnsEnglishErrorsWithoutLanguageHeader() {
         var error = firstError(delegate.parse("fact F { a b; };", null));
 
-        assertEquals("Expected ';' after fact field.", error.message());
+        assertEquals("Expected ';' after the fact field.", error.message());
     }
 
     @ParameterizedTest
@@ -329,7 +329,7 @@ class DfmPreviewControllerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         var error = firstError(response);
-        assertEquals("Nach dem Faktfeld wurde ';' erwartet.", error.message());
+        assertEquals("Nach dem Faktfeld fehlt ';'.", error.message());
         assertEquals(1, error.line());
         assertEquals(11, error.column());
     }
@@ -339,7 +339,7 @@ class DfmPreviewControllerTest {
     void parseReturnsEnglishErrorsForOtherOrInvalidLanguageHeaders(String header) {
         var error = firstError(delegate.parse("fact F { a b; };", header));
 
-        assertEquals("Expected ';' after fact field.", error.message());
+        assertEquals("Expected ';' after the fact field.", error.message());
     }
 
     @Test
@@ -349,7 +349,7 @@ class DfmPreviewControllerTest {
         var tooLarge = delegate.parse("x".repeat(5001), "de");
 
         assertEquals(3, errors.size());
-        errors.forEach(error -> assertTrue(error.message().contains("wurde") && error.message().contains("erwartet"),
+        errors.forEach(error -> assertTrue(error.message().contains("fehlt"),
             error.message()));
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, tooLarge.getStatusCode());
         assertEquals("Das DFM-Modell darf höchstens 5000 Zeichen enthalten.", firstError(tooLarge).message());
