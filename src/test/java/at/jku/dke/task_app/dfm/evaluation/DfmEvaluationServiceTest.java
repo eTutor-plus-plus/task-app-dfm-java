@@ -561,6 +561,26 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void gradesDimensionLevelsIncludingTheFirstOne() {
+        var solution = "dimension Time { Time - day; };";
+        var different = "dimension Time { day; };";
+        var sameResult = service.evaluateDfm(solution, solution, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
+        var differentResult = service.evaluateDfm(solution, different, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
+        assertEquals(BigDecimal.TEN, sameResult.points());
+        assertEquals(BigDecimal.ZERO, differentResult.points());
+    }
+
+    @Test
+    void renamedDimensionFeedbackDoesNotIgnoreUnrelatedFirstLevels() {
+        var parser = new at.jku.dke.dfm.core.parser.DfmParser();
+        var solution = parser.parseFragment("dimension Time { day - month; };");
+        var input = parser.parseFragment("dimension Date { week - month; };");
+        var differences = new DfmComparison().compare(solution, input, solution, false, false);
+        assertEquals(2, differences.size());
+        assertTrue(differences.stream().allMatch(d -> d.input() == null || d.solution() == null));
+    }
+
+    @Test
     void separatesDifferentErrorTypesButShowsEachConnectionOnlyOnce() {
         var solution = "fact Sale { amount; }; dimension City { City - Region; }; "
             + "Sale (=[ship]=) City; Sale -[bill]- City;";

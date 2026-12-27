@@ -303,10 +303,12 @@ class DfmPreviewControllerTest {
 
     @Test
     void fragmentEndpointStillEnforcesModelRules() {
-        var response = delegate.parseFragment("dimension Time { day - month; };", "en");
+        assertEquals(HttpStatus.NO_CONTENT,
+            delegate.parseFragment("dimension Time { day - month; week - year; };", "en").getStatusCode());
+        var response = delegate.parseFragment("dimension Time { day - month - day; };", "en");
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        assertTrue(firstError(response).message().contains("must start"));
+        assertEquals("CYCLE_LEVELS", firstError(response).code());
     }
 
     private static DfmParseErrorDto firstError(ResponseEntity<?> response) {

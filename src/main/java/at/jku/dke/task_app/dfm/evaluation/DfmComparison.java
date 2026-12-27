@@ -88,9 +88,16 @@ final class DfmComparison {
         }
         var branches = new ArrayList<>(actual.getHierarchies());
         for (var chain : expected.getHierarchies()) {
-            var next = chain.getHead().getNextLevel();
-            var match = branches.stream().filter(h -> next == null ? h.getHead().getNextLevel() == null
-                : next.structurallyEquals(h.getHead().getNextLevel())).findFirst();
+            var head = chain.getHead();
+            var match = branches.stream().filter(h -> {
+                var other = h.getHead();
+                if (!DfmNames.same(head.getName(), expected.getName())
+                    || !DfmNames.same(other.getName(), actual.getName())) {
+                    return head.structurallyEquals(other);
+                }
+                var next = head.getNextLevel();
+                return next == null ? other.getNextLevel() == null : next.structurallyEquals(other.getNextLevel());
+            }).findFirst();
             if (match.isEmpty()) {
                 return false;
             }
