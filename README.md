@@ -4,6 +4,8 @@ This application provides a REST interface for tasks of type **Dimensional Fact 
 
 Students submit a DFM model in the supported textual notation. The model can contain facts with measures and descriptives, dimensions with hierarchies and levels, and fact-dimension connections. The submitted model is parsed and evaluated against the task solution. Line comments starting with `//` are ignored by the parser and do not affect the evaluation. Connections between hierarchy levels (`customer -[customercity]- city`, also `=[text]=` and `-[text]->`) and fact-dimension connections (`Sales -[soldat]- Time`) can carry a description; the description is part of the model, so it must match the solution. Depending on the task configuration, the complete model is compared structurally or individual evaluation criteria are checked for partial credit. Criteria can optionally allow partial solutions or an incorrect fact class. Diagnostic feedback can include criterion-specific results and a PNG visualization of the submitted model (embedded as a base64 `<img>` in the feedback).
 
+Names and connection descriptions are case-sensitive in parsing and grading. Keywords and markers must be lowercase, while reserved words cannot be used as fact, dimension or hierarchy names in any capitalization. Existing solutions and criteria may need updating when using the current development build of Core 1.17.0.
+
 This project **can** be used as a template for new task apps. Replace the task type name with the name of your task type.
 
 Task-App repositories should start with `task-app-` and end with the task type (e.g. `task-app-dfm`).

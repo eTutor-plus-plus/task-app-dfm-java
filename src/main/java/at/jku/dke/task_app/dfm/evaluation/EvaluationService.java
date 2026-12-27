@@ -216,6 +216,9 @@ public class EvaluationService {
 
     private boolean matches(AbstractElement actual, AbstractElement expected,
                             boolean partialSolution, boolean allowIncorrectFactClass) {
+        if (!DfmNames.same(actual.getName(), expected.getName())) {
+            return false;
+        }
         if (actual instanceof FactElement actualFact && expected instanceof FactElement expectedFact) {
             if (allowIncorrectFactClass && DfmNames.same(actualFact.getName(), expectedFact.getName())) {
                 return true;
@@ -303,7 +306,13 @@ public class EvaluationService {
             return false;
         }
         for (int i = 0; i < expectedOthers.size(); i++) {
-            if (!expectedOthers.get(i).structurallyEquals(actualOthers.get(i))) {
+            var expectedElement = expectedOthers.get(i);
+            var actualElement = actualOthers.get(i);
+            if (expectedElement instanceof FactElement expectedFact && actualElement instanceof FactElement actualFact
+                && expectedFact.getDimensions().size() != actualFact.getDimensions().size()) {
+                return false;
+            }
+            if (!matches(actualElement, expectedElement, false, false)) {
                 return false;
             }
         }

@@ -114,27 +114,27 @@ final class DfmComparison {
     }
 
     private void compareFact(FactElement expected, FactElement actual, FactElement scope, boolean criterion) {
-        if (criterion && !DfmNames.same(expected.getName(), actual.getName())) {
+        if (!DfmNames.same(expected.getName(), actual.getName())) {
             differences.add(new Difference(expected, DfmExample.FACT, actual.getName(), expected.getName()));
         }
         var remaining = fields(actual);
         var targetFields = fields(expected);
         var selectedFields = fields(scope);
         for (var field : targetFields) {
-            if (criterion && selectedFields.stream().noneMatch(field::equalsIgnoreCase)) {
+            if (criterion && selectedFields.stream().noneMatch(field::equals)) {
                 continue;
             }
             String name = field.substring(field.lastIndexOf(' ') + 1);
-            var match = remaining.stream().filter(f -> f.equalsIgnoreCase(name)
-                || f.equalsIgnoreCase("{descriptive} " + name)).findFirst().orElse(null);
+            var match = remaining.stream().filter(f -> f.equals(name)
+                || f.equals("{descriptive} " + name)).findFirst().orElse(null);
             remaining.remove(match);
-            if (!field.equalsIgnoreCase(match)) {
+            if (!field.equals(match)) {
                 differences.add(new Difference(expected, field.startsWith("{") || match != null
                     ? DfmExample.DESCRIPTIVE : DfmExample.FIELD, match, field));
             }
         }
         for (var extra : remaining) {
-            if (targetFields.stream().noneMatch(extra::equalsIgnoreCase)) {
+            if (targetFields.stream().noneMatch(extra::equals)) {
                 differences.add(new Difference(expected, extra.startsWith("{") ? DfmExample.DESCRIPTIVE : DfmExample.FIELD, extra, null));
             }
         }

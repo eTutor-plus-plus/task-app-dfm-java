@@ -36,7 +36,7 @@ final class DfmFragments {
     static String declaration(AbstractElement element, AbstractElement scope) {
         if (element instanceof FactElement fact) {
             var selected = fields((FactElement) scope);
-            var fields = fields(fact).stream().filter(f -> selected.stream().anyMatch(f::equalsIgnoreCase)).toList();
+            var fields = fields(fact).stream().filter(selected::contains).toList();
             return "fact " + fact.getName() + " { " + String.join(" ", fields) + " };";
         }
         String keyword = element instanceof DimensionElement ? "dimension " : "hierarchy ";

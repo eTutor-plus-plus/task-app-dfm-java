@@ -204,33 +204,54 @@ class DfmEvaluationServiceTest {
         assertEquals(BigDecimal.ZERO, noLabel.points());
     }
 
-    @Test
-    void namesAreComparedCaseInsensitivelyForGrading() {
-        var solution = "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Time - Month; Time - Week; };"
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "fact sales { Profit; {descriptive} Clerk; }; dimension Time { Day - Month; }; sales -[Sold]- Time;",
+        "fact Sales { profit; {descriptive} Clerk; }; dimension Time { Day - Month; }; Sales -[Sold]- Time;",
+        "fact Sales { Profit; {descriptive} clerk; }; dimension Time { Day - Month; }; Sales -[Sold]- Time;",
+        "fact Sales { Profit; {descriptive} Clerk; }; dimension time { Day - Month; }; Sales -[Sold]- time;",
+        "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Day - month; }; Sales -[Sold]- Time;",
+        "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Day - Month; }; Sales -[sold]- Time;"
+    })
+    void namesAreComparedCaseSensitivelyForGrading(String input) {
+        var solution = "fact Sales { Profit; {descriptive} Clerk; }; dimension Time { Day - Month; };"
             + " Sales -[Sold]- Time;";
-        var input = "FACT sales { PROFIT; {descriptive} CLERK; }; DIMENSION TIME { time - WEEK; TIME - month; };"
-            + " SALES -[sold]- time;";
-
-        var result = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
-        var different = service.evaluateDfm(solution, input.replace("PROFIT", "LOSS"), BigDecimal.TEN,
-            SubmissionMode.SUBMIT, 0, Locale.ENGLISH);
-
-        assertEquals(BigDecimal.TEN, result.points());
+        var same = service.evaluateDfm(solution, solution, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH);
+        var different = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH);
+        assertEquals(BigDecimal.TEN, same.points());
         assertEquals(BigDecimal.ZERO, different.points());
+        assertTrue(different.criteria().getFirst().passed());
     }
 
     @Test
-    void criteriaCompareNamesCaseInsensitively() {
+    void criteriaCompareNamesCaseSensitively() {
         var criteria = java.util.List.of(
             new DfmEvaluationCriterion("Fact", BigDecimal.valueOf(5), "fact Sales { profit; };", false, false),
             new DfmEvaluationCriterion("Dimension", BigDecimal.valueOf(5),
                 "dimension Time { Time - month; };", false, false));
 
         var result = service.evaluateDfm("fact Sales { profit; }; dimension Time { Time - month; }; Sales - Time;",
-            "fact SALES { PROFIT; }; dimension TIME { time - Month; }; sales - time;",
+            "fact Sales { PROFIT; }; dimension Time { Time - Month; }; Sales - Time;",
             BigDecimal.TEN, SubmissionMode.SUBMIT, 0, Locale.ENGLISH, criteria);
 
-        assertEquals(BigDecimal.TEN, result.points());
+        assertEquals(BigDecimal.ZERO, result.points());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"shared", "cross"})
+    void hierarchyReferencesAndCriteriaDistinguishCase(String marker) {
+        var solution = "hierarchy Place { Place - Region; }; dimension Shop { a - {" + marker
+            + "} Place; a - b - {" + marker + "} Place; };";
+        var input = solution.replace("Place", "place");
+        var criterion = new DfmEvaluationCriterion("Place", BigDecimal.TEN,
+            "hierarchy Place { Place - Region; };", false, false);
+
+        assertEquals(BigDecimal.ZERO, service.evaluateDfm(solution, input, BigDecimal.TEN,
+            SubmissionMode.SUBMIT, 3, Locale.ENGLISH).points());
+        assertEquals(BigDecimal.ZERO, service.evaluateDfm(solution, input, BigDecimal.TEN,
+            SubmissionMode.SUBMIT, 3, Locale.ENGLISH, java.util.List.of(criterion)).points());
+        assertEquals(BigDecimal.TEN, service.evaluateDfm(solution, solution, BigDecimal.TEN,
+            SubmissionMode.SUBMIT, 0, Locale.ENGLISH, java.util.List.of(criterion)).points());
     }
 
     @Test
@@ -472,7 +493,7 @@ class DfmEvaluationServiceTest {
             + "dimension Product { Product - Category - Range; };";
         var input = solution.replace("Month - ", "").replace("Category - ", "");
         var criteria = java.util.List.of(
-            new DfmEvaluationCriterion("Time", BigDecimal.ONE, "dimension time { time - month - year; };", true, false),
+            new DfmEvaluationCriterion("Time", BigDecimal.ONE, "dimension Time { Time - Month - Year; };", true, false),
             new DfmEvaluationCriterion("Product", BigDecimal.ONE, "dimension Product { Product - Category - Range; };", true, false));
         var hints = service.evaluateDfm(solution, input, BigDecimal.TWO, mode, 2, Locale.GERMAN, criteria);
         var html = hints.criteria().stream().map(c -> c.feedback()).reduce("", String::concat);
@@ -506,7 +527,7 @@ class DfmEvaluationServiceTest {
     @Test
     void missingPartialDimensionDoesNotRevealOtherSolutionBranches() {
         var solution = "dimension Time { Time - Month; Time - Secret; };";
-        var criterion = new DfmEvaluationCriterion("Time", BigDecimal.TEN, "dimension time { time - month; };", true, false);
+        var criterion = new DfmEvaluationCriterion("Time", BigDecimal.TEN, "dimension Time { Time - Month; };", true, false);
         var result = service.evaluateDfm(solution, "dimension Other { Other; };", BigDecimal.TEN,
             SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, java.util.List.of(criterion));
         var feedback = result.criteria().get(1).feedback();
@@ -518,7 +539,7 @@ class DfmEvaluationServiceTest {
     void syntaxFeedbackDoesNotGuessMissingLevelsFromTheSolution() {
         var solution = "dimension Time { Time - Month - Year; Time - Secret; };";
         var criterion = new DfmEvaluationCriterion("Time", BigDecimal.TEN,
-            "dimension time { time - month - year; };", true, false);
+            "dimension Time { Time - Month - Year; };", true, false);
         var input = "dimension Time {\n Time - Month - ;\n Time - Secret - ;\n};";
         var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE,
             3, Locale.ENGLISH, java.util.List.of(criterion)).criteria().getFirst().feedback();
@@ -631,7 +652,7 @@ class DfmEvaluationServiceTest {
         var solution = "dimension Day { Day - Month -> Year; Day - Week -> Year; Day - Private; };";
         var input = solution.replace("Month", "Quarter");
         var criterion = new DfmEvaluationCriterion("Calendar", BigDecimal.TEN,
-            "dimension day { day - month -> year; day - week -> year; };", true, false);
+            "dimension Day { Day - Month -> Year; Day - Week -> Year; };", true, false);
         var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH,
             java.util.List.of(criterion)).criteria().get(1).feedback();
         assertEquals(2, feedback.split("<code>").length - 1, feedback);
