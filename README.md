@@ -12,16 +12,16 @@ Task-App repositories should start with `task-app-` and end with the task type (
 
 ## Feedback
 
-`DIAGNOSE` and `SUBMIT` use the same levels. Points are calculated independently of the feedback level.
+`DIAGNOSE` and `SUBMIT` award the same points, independently of the feedback level. `SUBMIT` never lists criterion results (neither configured criteria nor the whole-model result); it keeps the syntax status (including parser diagnostics as described below), the diagram and the overall verdict.
 
-| Level | Feedback |
+| Level | `DIAGNOSE` feedback |
 | --- | --- |
 | 0 | Syntax status only, plus a PNG of the submission if parsing succeeded. |
 | 1 | Level 0 plus the overall verdict, parser diagnostics and generic criterion results (or a whole-model result without criteria). |
 | 2 | Level 1 plus one neutral example per distinct error category across the submission. |
 | 3 | Level 1 plus the affected input and solution fragments instead of examples. Criteria select the relevant parts of the full solution. For parser errors, the excerpt and optional local syntax correction come exclusively from the submission, never from the solution. |
 
-`RUN` at level 0 behaves like level 0 of `DIAGNOSE`/`SUBMIT`: syntax status and diagram only, no points or input echo. At levels 1–3 `RUN` keeps its input echo and existing diagnostics without hints or solution fragments. Valid input produces a diagram at every level.
+`RUN` never evaluates criteria or awards points; it returns only the syntax status and the diagram. At levels 1–3 it additionally echoes the input and shows parser diagnostics, without hints or solution fragments. Valid input produces a diagram in every mode and at every level.
 
 Level 3 labels each comparison with its fact, dimension or hierarchy. Independent mistakes have separate
 comparisons. A changed convergence or shared/cross reference can include a related path for context;

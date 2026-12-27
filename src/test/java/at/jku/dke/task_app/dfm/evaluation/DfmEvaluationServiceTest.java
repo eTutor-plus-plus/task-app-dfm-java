@@ -164,6 +164,14 @@ class DfmEvaluationServiceTest {
         assertEquals("Valid DFM model", result.criteria().getFirst().feedback());
         assertTrue(result.criteria().getLast().feedback().startsWith("<img "));
 
+        for (int level = 1; level <= 3; level++) {
+            var higher = service.evaluateDfm(source, source, BigDecimal.TEN,
+                SubmissionMode.RUN, level, Locale.ENGLISH, java.util.List.of(criterion));
+            assertEquals(BigDecimal.ZERO, higher.points());
+            assertEquals(2, higher.criteria().size());
+            assertEquals("Syntax", higher.criteria().getFirst().name());
+        }
+
         var invalid = service.evaluateDfm(source, "fact Sales { a b; };", BigDecimal.TEN,
             SubmissionMode.RUN, 0, Locale.GERMAN);
         assertEquals(1, invalid.criteria().size());
@@ -477,7 +485,21 @@ class DfmEvaluationServiceTest {
 
         var wrong = service.evaluateDfm(solution, "fact Sales { other; };", BigDecimal.TEN, mode, 1, Locale.ENGLISH);
         assertEquals("Your solution is incorrect.", wrong.generalFeedback());
-        assertEquals("The submitted DFM model differs from the solution.", wrong.criteria().getLast().feedback());
+        assertEquals(mode == SubmissionMode.DIAGNOSE,
+            wrong.criteria().stream().anyMatch(c -> c.feedback().equals("The submitted DFM model differs from the solution.")));
+    }
+
+    @Test
+    void submitAwardsCriterionPointsWithoutListingCriteria() {
+        var solution = "fact Sales { amount; };";
+        var criteria = java.util.List.of(new DfmEvaluationCriterion("Sales", BigDecimal.TEN, solution, false, false));
+
+        var result = service.evaluateDfm(solution, solution, BigDecimal.TEN, SubmissionMode.SUBMIT, 3,
+            Locale.ENGLISH, criteria);
+
+        assertEquals(BigDecimal.TEN, result.points());
+        assertEquals(2, result.criteria().size());
+        assertTrue(result.criteria().stream().noneMatch(c -> c.name().equals("Sales")));
     }
 
     @ParameterizedTest
@@ -486,9 +508,9 @@ class DfmEvaluationServiceTest {
         new at.jku.dke.dfm.core.parser.DfmParser().parse(example.source);
     }
 
-    @ParameterizedTest
-    @EnumSource(value = SubmissionMode.class, names = {"DIAGNOSE", "SUBMIT"})
-    void deduplicatesExamplesAndLimitsSolutionToChangedChains(SubmissionMode mode) {
+    @Test
+    void deduplicatesExamplesAndLimitsSolutionToChangedChains() {
+        var mode = SubmissionMode.DIAGNOSE;
         var solution = "dimension Time { Time - Month - Year; Time - Weekday; }; "
             + "dimension Product { Product - Category - Range; };";
         var input = solution.replace("Month - ", "").replace("Category - ", "");
@@ -576,7 +598,7 @@ class DfmEvaluationServiceTest {
     void renamedDimensionShowsNamesInsteadOfUnchangedBranches() {
         var solution = "dimension City { City - Region; City - State; };";
         var feedback = service.evaluateDfm(solution, solution.replace("City", "Town"), BigDecimal.TEN,
-            SubmissionMode.SUBMIT, 3, Locale.ENGLISH).criteria().getLast().feedback();
+            SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH).criteria().getLast().feedback();
         assertTrue(feedback.contains("<code>Town</code>") && feedback.contains("<code>City</code>"), feedback);
         assertTrue(!feedback.contains("Region") && !feedback.contains("State"), feedback);
     }
@@ -606,10 +628,10 @@ class DfmEvaluationServiceTest {
         var solution = "fact Sale { amount; }; dimension City { City - Region; }; "
             + "Sale (=[ship]=) City; Sale -[bill]- City;";
         var input = solution.replace("(=[ship]=)", "-[other]-");
-        var hints = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 2, Locale.ENGLISH)
+        var hints = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 2, Locale.ENGLISH)
             .criteria().getLast().feedback();
         assertEquals(3, hints.split("<pre>").length - 1, hints);
-        var detail = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH)
+        var detail = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH)
             .criteria().getLast().feedback();
         assertEquals(2, detail.split("<pre>").length - 1, detail);
         assertTrue(detail.contains("Sale (=[ship]=) City;") && detail.contains("Sale -[other]- City;"), detail);
@@ -633,6 +655,14 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void runEscapesTheEchoedInput() {
+        var feedback = service.evaluateDfm("fact Sales { m; };", "// <img src=x onerror=alert(1)>\nfact Sales { m; };",
+            BigDecimal.TEN, SubmissionMode.RUN, 1, Locale.ENGLISH).generalFeedback();
+
+        assertTrue(feedback.contains("&lt;img src=x onerror=alert(1)&gt;") && !feedback.contains("<img"), feedback);
+    }
+
+    @Test
     void groupsBothConvergencePathsButNotIndependentMistakes() {
         var solution = "dimension Tag { Tag - Monat -> Jahr; Tag - Woche -> Jahr; Tag - Saison; Tag - Feiertag; };";
         var input = "dimension Tag { Tag - Woche - Wochenjahr; Tag - Monat - Kalenderjahr; Tag - Quartal; Tag - Feiertag; };";
@@ -653,7 +683,7 @@ class DfmEvaluationServiceTest {
         var input = solution.replace("Month", "Quarter");
         var criterion = new DfmEvaluationCriterion("Calendar", BigDecimal.TEN,
             "dimension Day { Day - Month -> Year; Day - Week -> Year; };", true, false);
-        var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH,
+        var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH,
             java.util.List.of(criterion)).criteria().get(1).feedback();
         assertEquals(2, feedback.split("<code>").length - 1, feedback);
         assertTrue(feedback.contains("Day - Quarter -&gt; Year;\nDay - Week -&gt; Year;"), feedback);
@@ -667,7 +697,7 @@ class DfmEvaluationServiceTest {
         var solution = "hierarchy Place { Place - Country; }; dimension Shop { Shop - {"
             + marker + "} Place; Shop - Manager; }; dimension Depot { Depot - {" + marker + "} Place; };";
         var input = "dimension Shop { Shop - Town; Shop - Manager; }; dimension Depot { Depot - Village; };";
-        var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH)
+        var feedback = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH)
             .criteria().getLast().feedback();
         assertEquals(1, feedback.split("<h4>").length - 1, feedback);
         assertTrue(feedback.contains("Hierarchy: 'Place'") && feedback.contains("Dimension: 'Depot'")
@@ -684,7 +714,7 @@ class DfmEvaluationServiceTest {
         var criterion = new DfmEvaluationCriterion("Shop", BigDecimal.TEN,
             "hierarchy Place { Place; }; dimension Shop { Shop - {shared} Place; };", true, false);
         var feedback = service.evaluateDfm(solution, "dimension Shop { Shop - Town; };", BigDecimal.TEN,
-            SubmissionMode.SUBMIT, 3, Locale.ENGLISH, java.util.List.of(criterion)).criteria().get(1).feedback();
+            SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, java.util.List.of(criterion)).criteria().get(1).feedback();
         assertTrue(feedback.contains("Dimension: 'Shop'") && feedback.contains("Shop - {shared} Place;"), feedback);
         assertTrue(!feedback.contains("Private") && !feedback.contains("Depot") && !feedback.contains("hierarchy Place"));
     }
@@ -693,7 +723,7 @@ class DfmEvaluationServiceTest {
     void recursionIsNotAConvergenceAndOrdinaryErrorsStayLocal() {
         var solution = "dimension Staff { Staff -[boss]-> Staff; Staff - Team; };";
         var feedback = service.evaluateDfm(solution, solution.replace("boss", "lead"), BigDecimal.TEN,
-            SubmissionMode.SUBMIT, 3, Locale.ENGLISH).criteria().getLast().feedback();
+            SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH).criteria().getLast().feedback();
         assertTrue(feedback.contains("Dimension: 'Staff'") && feedback.contains("Staff -[boss]-&gt; Staff;"), feedback);
         assertTrue(!feedback.contains("Team"));
     }
@@ -712,7 +742,7 @@ class DfmEvaluationServiceTest {
         var solution = "hierarchy Place { Place - Country; }; dimension Shop { Shop - District - {shared} Place; }; "
             + "dimension Depot { Depot - {shared} Place; };";
         var feedback = service.evaluateDfm(solution, solution.replace("Shop - District", "Shop (-) District"),
-            BigDecimal.TEN, SubmissionMode.SUBMIT, 3, Locale.ENGLISH).criteria().getLast().feedback();
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH).criteria().getLast().feedback();
         assertTrue(feedback.contains("Dimension: 'Shop'") && feedback.contains("Shop (-) District"), feedback);
         assertTrue(!feedback.contains("Depot") && !feedback.contains("Country"), feedback);
     }

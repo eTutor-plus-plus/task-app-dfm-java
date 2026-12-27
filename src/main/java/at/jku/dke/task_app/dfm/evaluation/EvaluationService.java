@@ -116,11 +116,9 @@ public class EvaluationService {
 
         boolean correct = valid && modelsEqual(expected, actual);
         BigDecimal points = BigDecimal.ZERO;
-        if (valid && !evaluationCriteria.isEmpty()) {
-            if (run && feedbackLevel > 0) {
-                criteria.clear();
-            }
-            points = evaluateCriteria(evaluationCriteria, actual, criteria, feedbackLevel, locale, details);
+        boolean showCriteria = mode == SubmissionMode.DIAGNOSE && feedbackLevel > 0;
+        if (valid && !run && !evaluationCriteria.isEmpty()) {
+            points = evaluateCriteria(evaluationCriteria, actual, criteria, showCriteria, locale, details);
             correct = points.compareTo(maxPoints) == 0;
         }
         if (valid) {
@@ -130,18 +128,14 @@ public class EvaluationService {
         }
         String feedback;
         switch (mode) {
-            case RUN -> {
-                feedback = feedbackLevel == 0 ? "" : messageSource.getMessage("input", new Object[]{input}, locale);
-                if (feedbackLevel == 0) {
-                    points = BigDecimal.ZERO;
-                }
-            }
+            case RUN -> feedback = feedbackLevel == 0 ? ""
+                : messageSource.getMessage("input", new Object[]{HtmlUtils.htmlEscape(input)}, locale);
             case DIAGNOSE, SUBMIT -> {
                 feedback = feedbackLevel == 0 ? "" : messageSource.getMessage(correct ? "correct" : "incorrect", null, locale);
                 if (correct) {
                     points = maxPoints;
                 }
-                if (feedbackLevel > 0 && valid && evaluationCriteria.isEmpty()) {
+                if (showCriteria && valid && evaluationCriteria.isEmpty()) {
                     criteria.add(new CriterionDto(
                         messageSource.getMessage("criterium.value", null, locale),
                         correct ? maxPoints : BigDecimal.ZERO,
@@ -176,7 +170,7 @@ public class EvaluationService {
 
     private BigDecimal evaluateCriteria(List<DfmEvaluationCriterion> evaluationCriteria,
                                         List<AbstractElement> actual, List<CriterionDto> result,
-                                        int feedbackLevel, Locale locale, DfmFeedback details) {
+                                        boolean showResults, Locale locale, DfmFeedback details) {
         BigDecimal points = BigDecimal.ZERO;
         for (var criterion : evaluationCriteria) {
             boolean passed = false;
@@ -206,7 +200,7 @@ public class EvaluationService {
             if (passed) {
                 points = points.add(criterion.getPoints());
             }
-            if (feedbackLevel > 0) {
+            if (showResults) {
                 result.add(new CriterionDto(criterion.getName(),
                     passed ? criterion.getPoints() : BigDecimal.ZERO, passed, feedback));
             }
