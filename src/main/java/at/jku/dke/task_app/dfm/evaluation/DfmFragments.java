@@ -42,6 +42,30 @@ final class DfmFragments {
             + "};";
     }
 
+    /** A complete fact declaration, followed by its connections to the given dimensions. */
+    static String block(FactElement fact, List<DimensionElement> connected) {
+        return "fact " + fact.getName() + " {\n"
+            + fields(fact).stream().map(field -> "  " + field + "\n").collect(Collectors.joining())
+            + "};"
+            + connected.stream().map(d -> "\n" + connection(fact, d)).collect(Collectors.joining());
+    }
+
+    /** All declarations of a model, followed by the fact-dimension connections. */
+    static String model(List<AbstractElement> model) {
+        var parts = new ArrayList<String>();
+        var connections = new ArrayList<String>();
+        for (var element : DfmComparison.index(model).values()) {
+            if (element instanceof FactElement fact) {
+                parts.add(block(fact, List.of()));
+                fact.getDimensions().forEach(d -> connections.add(connection(fact, d)));
+            } else {
+                parts.add(block(element));
+            }
+        }
+        parts.addAll(connections);
+        return parts.isEmpty() ? null : String.join("\n", parts);
+    }
+
     static String declaration(AbstractElement element, AbstractElement scope) {
         if (element instanceof FactElement fact) {
             var selected = fields((FactElement) scope);

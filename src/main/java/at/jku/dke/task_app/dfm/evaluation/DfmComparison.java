@@ -10,6 +10,7 @@ import at.jku.dke.dfm.core.models.enums.ConnectionType;
 import at.jku.dke.dfm.core.models.enums.LevelType;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -64,12 +65,13 @@ final class DfmComparison {
                         && sameBranches(dimension, d)).toList();
                 if (candidates.size() == 1) {
                     var renamed = actual.remove(candidates.getFirst().getKey());
-                    differences.add(new Difference(target, DfmExample.DIMENSION, renamed.getName(), target.getName()));
+                    differences.add(new Difference(target, DfmExample.NAME, renamed.getName(), target.getName()));
                     continue;
                 }
             }
             if (submitted == null) {
-                differences.add(new Difference(target, kind(target), null, declaration(target, entry.getValue())));
+                differences.add(new Difference(target, kind(target, expected.values()), null,
+                    declaration(target, entry.getValue())));
             } else if (target instanceof FactElement fact) {
                 compareFact(fact, (FactElement) submitted, (FactElement) entry.getValue(), criterion);
             } else {
@@ -77,7 +79,8 @@ final class DfmComparison {
             }
         }
         if (!criterion) {
-            actual.values().forEach(extra -> differences.add(new Difference(extra, kind(extra), declaration(extra), null)));
+            actual.values().forEach(extra ->
+                differences.add(new Difference(extra, DfmExample.SURPLUS, declaration(extra), null)));
         }
         return differences;
     }
@@ -106,16 +109,32 @@ final class DfmComparison {
         return true;
     }
 
-    private static DfmExample kind(AbstractElement element) {
+    private static DfmExample kind(AbstractElement element, Collection<AbstractElement> solution) {
         if (element instanceof FactElement) {
             return DfmExample.FACT;
         }
-        return element instanceof DimensionElement ? DfmExample.DIMENSION : DfmExample.SHARED;
+        if (element instanceof DimensionElement) {
+            return DfmExample.DIMENSION;
+        }
+        // a hierarchy is explained by the way the solution refers to it
+        for (var other : solution) {
+            if (other instanceof FactElement) {
+                continue;
+            }
+            for (var chain : chains(other)) {
+                for (var level = chain.getHead(); level != null; level = level.getNextLevel()) {
+                    if (level.getLevelType() == LevelType.CROSS && DfmNames.same(level.getName(), element.getName())) {
+                        return DfmExample.CROSS;
+                    }
+                }
+            }
+        }
+        return DfmExample.SHARED;
     }
 
     private void compareFact(FactElement expected, FactElement actual, FactElement scope, boolean criterion) {
         if (!DfmNames.same(expected.getName(), actual.getName())) {
-            differences.add(new Difference(expected, DfmExample.FACT, actual.getName(), expected.getName()));
+            differences.add(new Difference(expected, DfmExample.NAME, actual.getName(), expected.getName()));
         }
         var remaining = fields(actual);
         var targetFields = fields(expected);
@@ -129,13 +148,14 @@ final class DfmComparison {
                 || f.equals("{descriptive} " + name)).findFirst().orElse(null);
             remaining.remove(match);
             if (!field.equals(match)) {
-                differences.add(new Difference(expected, field.startsWith("{") || match != null
-                    ? DfmExample.DESCRIPTIVE : DfmExample.FIELD, match, field));
+                var type = field.startsWith("{") ? DfmExample.DESCRIPTIVE
+                    : match == null ? DfmExample.FIELD : DfmExample.MEASURE;
+                differences.add(new Difference(expected, type, match, field));
             }
         }
         for (var extra : remaining) {
             if (targetFields.stream().noneMatch(extra::equals)) {
-                differences.add(new Difference(expected, extra.startsWith("{") ? DfmExample.DESCRIPTIVE : DfmExample.FIELD, extra, null));
+                differences.add(new Difference(expected, DfmExample.SURPLUS, extra, null));
             }
         }
 
@@ -163,19 +183,19 @@ final class DfmComparison {
             String left = connection(actual, match);
             String right = connection(expected, dimension);
             if (!dimension.hasSameFactConnectionLabel(match)) {
-                differences.add(new Difference(expected, DfmExample.ROLE, left, right));
+                differences.add(new Difference(expected, DfmExample.FACT_ROLE, left, right));
             }
             if (dimension.isFactConnectionOptional() != match.isFactConnectionOptional()) {
-                differences.add(new Difference(expected, DfmExample.OPTIONAL, left, right));
+                differences.add(new Difference(expected, DfmExample.FACT_OPTIONAL, left, right));
             }
             if (dimension.getFactConnectionType() != match.getFactConnectionType()) {
-                differences.add(new Difference(expected, DfmExample.MULTIPLE, left, right));
+                differences.add(new Difference(expected, DfmExample.FACT_MULTIPLE, left, right));
             }
         }
         if (!criterion) {
             connections.stream().filter(d -> expected.getDimensions().stream()
                 .anyMatch(e -> DfmNames.same(e.getName(), d.getName())))
-                .forEach(d -> differences.add(new Difference(expected, DfmExample.CONNECTION, connection(actual, d), null)));
+                .forEach(d -> differences.add(new Difference(expected, DfmExample.SURPLUS, connection(actual, d), null)));
         }
     }
 
@@ -205,7 +225,7 @@ final class DfmComparison {
                 differences.add(new Difference(owner, chainKind(target), null, chain(target), null, target));
             }
         }
-        remaining.forEach(extra -> differences.add(new Difference(owner, chainKind(extra), chain(extra), null, extra, null)));
+        remaining.forEach(extra -> differences.add(new Difference(owner, DfmExample.SURPLUS, chain(extra), null, extra, null)));
     }
 
     private static List<String> names(Hierarchy hierarchy) {
@@ -220,7 +240,7 @@ final class DfmComparison {
         for (Level level = hierarchy.getHead(); level != null; level = level.getNextLevel()) {
             if (level.getLevelType() == LevelType.SHARED) return DfmExample.SHARED;
             if (level.getLevelType() == LevelType.CROSS) return DfmExample.CROSS;
-            if (level.getLevelType() == LevelType.DESCRIPTIVE) return DfmExample.DESCRIPTIVE;
+            if (level.getLevelType() == LevelType.DESCRIPTIVE) return DfmExample.LEVEL_DESCRIPTIVE;
             if (level.getConnectionType() == ConnectionType.CONVERGENCE) {
                 return DfmNames.same(level.getName(), level.getNextLevel().getName())
                     ? DfmExample.RECURSION : DfmExample.CONVERGENCE;

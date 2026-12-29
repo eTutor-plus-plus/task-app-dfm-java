@@ -27,10 +27,8 @@ import org.springframework.web.util.HtmlUtils;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -120,11 +118,7 @@ public class EvaluationService {
         BigDecimal points = BigDecimal.ZERO;
         boolean showCriteria = mode == SubmissionMode.DIAGNOSE && feedbackLevel > 0;
         if (valid && !run && !evaluationCriteria.isEmpty()) {
-            // criteria only check what they describe, so invented elements are detected by their names
-            var unknown = new LinkedHashSet<>(names(actual));
-            unknown.removeAll(names(expected));
-            points = evaluateCriteria(evaluationCriteria, expected, actual, unknown, criteria, showCriteria, locale,
-                details);
+            points = evaluateCriteria(evaluationCriteria, expected, actual, criteria, showCriteria, locale, details);
             correct = points.compareTo(maxPoints) == 0;
         }
         if (valid) {
@@ -174,29 +168,9 @@ public class EvaluationService {
         }
     }
 
-    // the names of all facts, fields, dimensions, hierarchies and levels
-    private static Set<String> names(List<? extends AbstractElement> elements) {
-        var names = new LinkedHashSet<String>();
-        for (var element : elements) {
-            names.add(element.getName());
-            if (element instanceof FactElement fact) {
-                names.addAll(fact.getMeasures());
-                names.addAll(fact.getDescriptives());
-                names.addAll(names(fact.getDimensions()));
-                continue;
-            }
-            for (var chain : DfmFragments.chains(element)) {
-                for (var level = chain.getHead(); level != null; level = level.getNextLevel()) {
-                    names.add(level.getName());
-                }
-            }
-        }
-        return names;
-    }
-
     private BigDecimal evaluateCriteria(List<DfmEvaluationCriterion> evaluationCriteria,
                                         List<AbstractElement> solution,
-                                        List<AbstractElement> actual, Set<String> unknownNames,
+                                        List<AbstractElement> actual,
                                         List<CriterionDto> result,
                                         boolean showResults, Locale locale, DfmFeedback details) {
         BigDecimal points = BigDecimal.ZERO;
@@ -205,23 +179,23 @@ public class EvaluationService {
             String feedback;
             try {
                 var expected = parser.parseFragment(criterion.getSubtree());
-                // a declaration that another element of the subtree refers to only makes the reference
-                // resolvable; its content is checked by a criterion of its own
-                var referenced = referencedHierarchies(expected);
-                var failed = expected.stream()
-                    .filter(element -> !(element instanceof HierarchyDefinitionElement
-                        && referenced.contains(DfmNames.key(element.getName()))))
-                    .filter(element ->
-                        !findElement(element, actual)
-                            .map(candidate -> matches(candidate, element, criterion.isPartialSolution(),
-                                criterion.isAllowIncorrectFactClass(), solution))
-                            .orElse(false)).toList();
-                passed = unknownNames.isEmpty() && failed.isEmpty();
+                // only a criterion for the whole solution rejects elements that the solution does not contain
+                boolean whole = !criterion.isPartialSolution() && !criterion.isAllowIncorrectFactClass()
+                    && modelsEqual(solution, expected);
+                var failed = whole ? List.<AbstractElement>of() : failedElements(expected, actual, criterion, solution);
+                passed = whole ? modelsEqual(solution, actual) : failed.isEmpty();
                 feedback = messageSource.getMessage(
                     passed ? "criterium.evaluation.passed" : "criterium.evaluation.notMet", null, locale);
-                if (!passed) {
-                    feedback += details.compare(actual, failed, expected, true, criterion.isPartialSolution());
+                if (whole && !passed) {
+                    feedback += details.model(actual);
                 }
+                for (var element : failed) {
+                    if (hasConnections(element)) {
+                        feedback += details.connections(actual, (FactElement) element);
+                    }
+                }
+                feedback += details.compare(actual, failed.stream().filter(element -> !hasConnections(element)).toList(),
+                    expected, true, criterion.isPartialSolution());
             } catch (DfmParseException ex) {
                 feedback = formatErrors(ex, locale);
             }
@@ -234,6 +208,34 @@ public class EvaluationService {
             }
         }
         return points;
+    }
+
+    private List<AbstractElement> failedElements(List<AbstractElement> expected, List<AbstractElement> actual,
+                                                 DfmEvaluationCriterion criterion, List<AbstractElement> solution) {
+        // a declaration that another element of the subtree refers to only makes the reference
+        // resolvable; its content is checked by a criterion of its own
+        var referenced = referencedHierarchies(expected);
+        return expected.stream()
+            .filter(element -> !(element instanceof HierarchyDefinitionElement
+                && referenced.contains(DfmNames.key(element.getName()))))
+            .filter(element -> !findElement(element, actual)
+                .map(candidate -> meets(candidate, element, criterion, solution))
+                .orElse(false)).toList();
+    }
+
+    private static boolean hasConnections(AbstractElement element) {
+        return element instanceof FactElement fact && !fact.getDimensions().isEmpty();
+    }
+
+    // a fact with connections is checked for these connections only; its fields and the dimensions have own criteria
+    private boolean meets(AbstractElement actual, AbstractElement expected, DfmEvaluationCriterion criterion,
+                          List<AbstractElement> solution) {
+        if (hasConnections(expected) && !criterion.isAllowIncorrectFactClass()) {
+            var expectedFact = (FactElement) expected;
+            return actual instanceof FactElement actualFact && actualFact.containsMatchingDimensionConnections(
+                expectedFact, (a, e) -> DfmNames.same(a.getName(), e.getName()));
+        }
+        return matches(actual, expected, criterion.isPartialSolution(), criterion.isAllowIncorrectFactClass(), solution);
     }
 
     private boolean matches(AbstractElement actual, AbstractElement expected,

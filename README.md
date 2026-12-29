@@ -2,7 +2,7 @@
 
 This application provides a REST interface for tasks of type **Dimensional Fact Model (DFM)**.
 
-Students submit a DFM model in the supported textual notation. The model can contain facts with measures and descriptives, dimensions with hierarchies and levels, and fact-dimension connections. The submitted model is parsed and evaluated against the task solution. Line comments starting with `//` are ignored by the parser and do not affect the evaluation. Connections between hierarchy levels (`customer -[customercity]- city`, also `=[text]=` and `-[text]->`) and fact-dimension connections (`Sales -[soldat]- Time`) can carry a description; the description is part of the model, so it must match the solution. Depending on the task configuration, the complete model is compared structurally or individual evaluation criteria are checked for partial credit. Criteria can optionally allow partial solutions (chains of a dimension or hierarchy may be missing, at least one chain of the criterion has to be present and chains that are not part of the solution are rejected) or an incorrect fact class (only the name of the fact is checked). If the submission uses a fact, field, dimension, hierarchy or level name that does not occur in the solution, no criterion is met. Diagnostic feedback can include criterion-specific results and a PNG visualization of the submitted model (embedded as a base64 `<img>` in the feedback).
+Students submit a DFM model in the supported textual notation. The model can contain facts with measures and descriptives, dimensions with hierarchies and levels, and fact-dimension connections. The submitted model is parsed and evaluated against the task solution. Line comments starting with `//` are ignored by the parser and do not affect the evaluation. Connections between hierarchy levels (`customer -[customercity]- city`, also `=[text]=` and `-[text]->`) and fact-dimension connections (`Sales -[soldat]- Time`) can carry a description; the description is part of the model, so it must match the solution. Depending on the task configuration, the complete model is compared structurally or individual evaluation criteria are checked for partial credit. Criteria can optionally allow partial solutions (chains of a dimension or hierarchy may be missing, at least one chain of the criterion has to be present and chains that are not part of the solution are rejected) or an incorrect fact class (only the name of the fact is checked). A criterion only checks the elements it describes: a fact without connections is checked for its name and fields, a fact with connections only for these connections (fact and dimension name, type, description, optionality), dimensions and hierarchies for their chains. Elements that the solution does not contain (e.g. an additional dimension or connection) are only rejected by a criterion whose fragment equals the whole solution; such a criterion is met only if the complete model equals the solution. Diagnostic feedback can include criterion-specific results and a PNG visualization of the submitted model (embedded as a base64 `<img>` in the feedback).
 
 Names and connection descriptions are case-sensitive in parsing and grading. Keywords and markers must be lowercase, while reserved words cannot be used as fact, dimension or hierarchy names in any capitalization. Existing solutions and criteria may need updating when using the current development build of Core 1.17.0.
 
@@ -18,13 +18,17 @@ Task-App repositories should start with `task-app-` and end with the task type (
 | --- | --- |
 | 0 | Syntax status only, plus a PNG of the submission if parsing succeeded. |
 | 1 | Level 0 plus the overall verdict, parser diagnostics and generic criterion results (or a whole-model result without criteria). |
-| 2 | Level 1 plus one neutral example per distinct error category across the submission. |
+| 2 | Level 1 plus the affected input fragments (as at level 3, without solution fragments or syntax corrections) and one neutral general hint and example model per distinct error category of each failed criterion (or of the parser diagnostics). Hints for a wrong name and for elements that are not required have no example. |
 | 3 | Level 1 plus the affected input and solution fragments instead of examples. Criteria select the relevant parts of the full solution. For parser errors, the excerpt and optional local syntax correction come exclusively from the submission, never from the solution. |
 
 `RUN` never evaluates criteria or awards points; it returns only the syntax status and the diagram. At levels 1–3 it additionally echoes the input and shows parser diagnostics, without hints or solution fragments. Valid input produces a diagram in every mode and at every level.
 
-Level 3 labels each comparison with its fact, dimension or hierarchy. Independent mistakes have separate
-comparisons. A changed convergence or shared/cross reference can include a related path for context;
+Level 3 labels each comparison with its fact, dimension or hierarchy and shows the complete declaration. All
+mistakes of the fact share one comparison with all its fields; without criteria it also contains all
+fact-dimension connections. A criterion for a connection compares only the submitted connections to that
+dimension with those of the criterion. A criterion for the whole solution shows the complete submission and
+the complete solution in one comparison. A declaration that is missing in the submission is shown as not present.
+Independent mistakes in dimensions or hierarchies are compared separately. A changed convergence or shared/cross reference can include a related path for context;
 recursive links remain local. A missing hierarchy declaration is grouped with its affected references.
 Only the branches selected by the criterion are shown, with spelling taken from the full solution.
 

@@ -180,7 +180,7 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
-    void showsTheWholeDimensionAndAdditionalDimensionsOnlyWithTheFirstDimension() {
+    void showsTheWholeDimensionAndIgnoresAdditionsOutsideTheCriterion() {
         var solution = "fact S { m; }; dimension day { day - month; day - week = months; }; dimension p { p; };"
             + " S - day; S - p;";
         var criteria = java.util.List.of(
@@ -196,11 +196,9 @@ class DfmEvaluationServiceTest {
 
         var feedback = branch.get(1).feedback();
         assertTrue(feedback.contains("day - week = months;\n  day - w;\n};") && feedback.endsWith(expected), feedback);
-        assertEquals("Criterion not met.", branch.get(2).feedback());
-        feedback = dimension.get(1).feedback();
-        assertTrue(feedback.contains("months;\n};\ndimension x {\n  x - y;\n};") && feedback.endsWith(expected), feedback);
-        assertTrue(!feedback.contains("Dimension: &#39;x&#39;"), feedback);
-        assertEquals("Criterion not met.", dimension.get(2).feedback());
+        assertEquals("Criterion passed.", branch.get(2).feedback());
+        assertEquals("Criterion passed.", dimension.get(1).feedback());
+        assertEquals("Criterion passed.", dimension.get(2).feedback());
     }
 
     @Test
@@ -496,9 +494,10 @@ class DfmEvaluationServiceTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "dimension T { T; }; dimension X { X - y; }; S - T; S - X; | X - y;",
-        "dimension T { T; T - extra; }; S - T;                     | T - extra;"
+        "dimension T { T; T - extra; }; S - T;                     | T - extra;",
+        "dimension T { T; }; S - T; S (=) T;                       | S (=) T;"
     })
-    void failsEveryCriterionButShowsAdditionsOnlyWhereTheyBelong(String addition, String shown) {
+    void additionsFailOnlyTheCriterionForTheWholeSolution(String addition, String shown) {
         var solution = "fact S { m; }; dimension T { T; }; S - T;";
         var input = "fact S { m; }; " + addition;
         var criteria = java.util.List.of(
@@ -510,15 +509,42 @@ class DfmEvaluationServiceTest {
         var detail = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3,
             Locale.ENGLISH, criteria);
 
-        assertEquals(BigDecimal.ZERO, simple.points());
-        assertEquals(java.util.List.of("S", "All"),
-            simple.criteria().subList(1, 3).stream().map(c -> c.name()).toList());
-        for (int i = 1; i < 3; i++) {
-            assertEquals("Criterion not met.", simple.criteria().get(i).feedback());
-            assertTrue(!detail.criteria().get(i).passed());
-        }
-        assertEquals("Criterion not met.", detail.criteria().get(1).feedback());
-        assertTrue(detail.criteria().get(2).feedback().contains(shown), detail.criteria().get(2).feedback());
+        assertEquals(BigDecimal.valueOf(4), simple.points());
+        assertEquals("Your solution is incorrect.", simple.generalFeedback());
+        assertEquals("Criterion passed.", detail.criteria().get(1).feedback());
+        assertEquals("Criterion not met.", simple.criteria().get(2).feedback());
+        var feedback = detail.criteria().get(2).feedback();
+        assertEquals(1, feedback.split("<h4>").length - 1, feedback);
+        assertTrue(feedback.contains("<h4>Whole model</h4>") && feedback.contains(shown), feedback);
+        assertTrue(feedback.contains("<code>fact S {\n  m;\n};\ndimension T {\n  T;\n};\nS - T;</code>"), feedback);
+    }
+
+    @Test
+    void connectionCriterionComparesOnlyTheConnection() {
+        var solution = "fact Sales { amount; }; dimension City { City - Region; }; dimension Time { Time - Month; }; "
+            + "Sales -[store]- City; Sales - Time;";
+        var criteria = java.util.List.of(new DfmEvaluationCriterion("Sales-City", BigDecimal.TEN,
+            "fact Sales { amount; }; dimension City { City - Region; }; Sales -[store]- City;", false, false));
+
+        var otherMistakes = service.evaluateDfm(solution, solution.replace("amount", "amout").replace("Region", "Area"),
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria);
+        var wrong = service.evaluateDfm(solution, solution.replace("-[store]-", "(-)").replace("amount", "amout"),
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria).criteria().get(1);
+        var renamed = service.evaluateDfm(solution, solution.replace("Sales", "Purchase"),
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria).criteria().get(1);
+        var hint = service.evaluateDfm(solution, solution.replace("-[store]-", "-"),
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 2, Locale.ENGLISH, criteria).criteria().get(1).feedback();
+
+        assertEquals(BigDecimal.TEN, otherMistakes.points());
+        assertEquals("Criterion not met.<h4>Connection: &#39;Sales - City&#39;</h4>"
+            + "<p><strong>Your input:</strong></p><pre><code>Sales (-) City;</code></pre>"
+            + "<p><strong>Expected solution:</strong></p><pre><code>Sales -[store]- City;</code></pre>", wrong.feedback());
+        assertTrue(!renamed.passed() && renamed.feedback().contains("<code>Purchase -[store]- City;</code>"),
+            renamed.feedback());
+        // level 2 shows the own connection and an example, but not the solution
+        assertEquals(2, hint.split("<pre>").length - 1, hint);
+        assertTrue(hint.contains("<code>Sales - City;</code>") && hint.contains("Booking -[buyer]- Person;"), hint);
+        assertTrue(!hint.contains("store") && !hint.contains("Expected solution"), hint);
     }
 
     @ParameterizedTest
@@ -559,12 +585,33 @@ class DfmEvaluationServiceTest {
 
     @ParameterizedTest
     @EnumSource(DfmExample.class)
-    void examplesAreValidModels(DfmExample example) {
-        new at.jku.dke.dfm.core.parser.DfmParser().parse(example.source);
+    void examplesAreValidModelsWithHintsInBothLanguages(DfmExample example) {
+        if (example.source != null) {
+            new at.jku.dke.dfm.core.parser.DfmParser().parse(example.source);
+        }
+        for (var locale : java.util.List.of(Locale.ENGLISH, Locale.GERMAN)) {
+            assertTrue(!messages().getMessage("dfm.example." + example, null, locale).isBlank());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "fact S { m; }; dimension T { T - a; }; S - T; dimension X { X - y; }; S - X; | elements that are not required",
+        "fact R { m; }; dimension T { T - a; }; R - T;                                | upper and lower case matter",
+        "fact S { {descriptive} m; }; dimension T { T - a; }; S - T;                  | measure without a marker",
+        "fact S { m; }; dimension T { T - a; }; S (-) T;                              | Booking (-) Person;",
+        "foo S { m; };                                                                | consists of declarations"
+    })
+    void hintsMatchTheKindOfMistake(String input, String hint) {
+        var feedback = service.evaluateDfm("fact S { m; }; dimension T { T - a; }; S - T;", input, BigDecimal.TEN,
+            SubmissionMode.DIAGNOSE, 2, Locale.ENGLISH).criteria().stream().map(c -> c.feedback()).reduce("", String::concat);
+
+        assertEquals(1, feedback.split("<strong>General:</strong>").length - 1, feedback);
+        assertTrue(feedback.contains(hint), feedback);
     }
 
     @Test
-    void deduplicatesExamplesAndShowsWholeDimensions() {
+    void showsEachExampleOncePerCriterionAndWholeDimensions() {
         var mode = SubmissionMode.DIAGNOSE;
         var solution = "dimension Time { Time - Month - Year; Time - Weekday; }; "
             + "dimension Product { Product - Category - Range; };";
@@ -574,7 +621,9 @@ class DfmEvaluationServiceTest {
             new DfmEvaluationCriterion("Product", BigDecimal.ONE, "dimension Product { Product - Category - Range; };", true, false));
         var hints = service.evaluateDfm(solution, input, BigDecimal.TWO, mode, 2, Locale.GERMAN, criteria);
         var html = hints.criteria().stream().map(c -> c.feedback()).reduce("", String::concat);
-        assertEquals(1, html.split("<pre>").length - 1);
+        for (int i = 1; i <= 2; i++) {
+            assertEquals(2, hints.criteria().get(i).feedback().split("<pre>").length - 1);
+        }
         assertTrue(html.contains("City - Region - Country;"));
         assertTrue(!html.contains("Month") && !html.contains("Category"));
 
@@ -592,8 +641,9 @@ class DfmEvaluationServiceTest {
         var solution = "fact Sales { amount; };";
         var hints = service.evaluateDfm(solution, "fact Sales { a b; c d; };", BigDecimal.TEN,
             SubmissionMode.SUBMIT, 2, Locale.GERMAN).criteria().getFirst().feedback();
-        assertEquals(1, hints.split("<pre>").length - 1);
-        assertTrue(hints.contains("Kennzahl"), hints);
+        assertEquals(3, hints.split("<pre>").length - 1);
+        assertTrue(hints.contains("<strong>Generell:</strong> Deklarieren Sie jede Kennzahl")
+            && hints.contains("<strong>Beispiel:</strong></p><pre>"), hints);
         var detail = service.evaluateDfm(solution, "fact Sales { amount <tag>; };", BigDecimal.TEN,
             SubmissionMode.SUBMIT, 3, Locale.ENGLISH).criteria().getFirst().feedback();
         assertTrue(detail.contains("&lt;tag&gt;") && !detail.contains("<tag>"), detail);
@@ -634,7 +684,7 @@ class DfmEvaluationServiceTest {
             assertTrue(feedback.contains("Fakt &#39;Sales&#39;") && feedback.contains("Dimension &#39;customer&#39;")
                 && feedback.contains("(Zeile 8, Spalte 17)"), feedback);
             assertEquals(level == 2, feedback.contains("Booking - Book;"), feedback);
-            assertEquals(level == 3, feedback.contains("<code>Sales - customer</code>"), feedback);
+            assertEquals(level >= 2, feedback.contains("<code>Sales - customer</code>"), feedback);
             assertEquals(level == 3, feedback.contains("Syntaktisch korrigierte Eingabe"), feedback);
             assertEquals(level == 3, feedback.contains("<code>Sales - customer;</code>"), feedback);
             assertTrue(!feedback.contains("secret") && !feedback.contains("Erwartete Lösung"), feedback);
@@ -684,12 +734,42 @@ class DfmEvaluationServiceTest {
         var input = solution.replace("(=[ship]=)", "-[other]-");
         var hints = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 2, Locale.ENGLISH)
             .criteria().getLast().feedback();
-        assertEquals(3, hints.split("<pre>").length - 1, hints);
+        assertEquals(4, hints.split("<pre>").length - 1, hints);
+        assertTrue(!hints.contains("ship") && !hints.contains("Expected solution"), hints);
         var detail = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH)
             .criteria().getLast().feedback();
         assertEquals(2, detail.split("<pre>").length - 1, detail);
         assertTrue(detail.contains("Sale (=[ship]=) City;") && detail.contains("Sale -[other]- City;"), detail);
-        assertTrue(!detail.contains("bill") && !detail.contains("Region"), detail);
+        assertTrue(detail.contains("bill") && !detail.contains("Region"), detail);
+    }
+
+    @Test
+    void factCriterionShowsTheFactWithoutConnections() {
+        var solution = "fact Sales { amount; }; dimension City { City - Region; }; Sales - City;";
+        var fact = new DfmEvaluationCriterion("Fact", BigDecimal.TEN, "fact Sales { amount; };", false, false);
+
+        var feedback = service.evaluateDfm(solution, solution.replace("amount", "amout"), BigDecimal.TEN,
+            SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, java.util.List.of(fact)).criteria().get(1).feedback();
+
+        assertTrue(feedback.contains("<code>fact Sales {\n  amout;\n};</code>")
+            && feedback.contains("<code>fact Sales {\n  amount;\n};</code>"), feedback);
+    }
+
+    @Test
+    void showsTheCompleteFactOnceForSeveralMistakes() {
+        var solution = "fact Sales { amount; price; quantity; };";
+        var input = "fact Sales { amout; price; {descriptive} quantity; };";
+        var criteria = java.util.List.of(new DfmEvaluationCriterion("Sales", BigDecimal.TEN, solution, false, false));
+        for (var configured : java.util.List.of(criteria, java.util.List.<DfmEvaluationCriterion>of())) {
+            var results = service.evaluateDfm(solution, input, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3,
+                Locale.GERMAN, configured).criteria();
+            // without configured criteria the whole-model result follows the diagram
+            var feedback = (configured.isEmpty() ? results.getLast() : results.get(1)).feedback();
+            assertEquals(2, feedback.split("<pre>").length - 1, feedback);
+            assertTrue(feedback.contains("<code>fact Sales {\n  amout;\n  price;\n  {descriptive} quantity;\n};</code>"),
+                feedback);
+            assertTrue(feedback.contains("<code>fact Sales {\n  amount;\n  price;\n  quantity;\n};</code>"), feedback);
+        }
     }
 
     @Test
