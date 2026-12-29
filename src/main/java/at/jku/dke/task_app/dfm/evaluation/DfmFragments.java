@@ -13,6 +13,7 @@ import at.jku.dke.dfm.core.models.enums.LevelType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 final class DfmFragments {
     private DfmFragments() {}
@@ -31,6 +32,14 @@ final class DfmFragments {
 
     static String declaration(AbstractElement element) {
         return declaration(element, element);
+    }
+
+    /** A complete dimension or hierarchy declaration with one chain per line. */
+    static String block(AbstractElement element) {
+        var keyword = element instanceof DimensionElement ? "dimension " : "hierarchy ";
+        return keyword + element.getName() + " {\n"
+            + chains(element).stream().map(h -> "  " + chain(h) + "\n").collect(Collectors.joining())
+            + "};";
     }
 
     static String declaration(AbstractElement element, AbstractElement scope) {

@@ -27,8 +27,10 @@ import org.springframework.web.util.HtmlUtils;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -118,7 +120,11 @@ public class EvaluationService {
         BigDecimal points = BigDecimal.ZERO;
         boolean showCriteria = mode == SubmissionMode.DIAGNOSE && feedbackLevel > 0;
         if (valid && !run && !evaluationCriteria.isEmpty()) {
-            points = evaluateCriteria(evaluationCriteria, actual, criteria, showCriteria, locale, details);
+            // criteria only check what they describe, so invented elements are detected by their names
+            var unknown = new LinkedHashSet<>(names(actual));
+            unknown.removeAll(names(expected));
+            points = evaluateCriteria(evaluationCriteria, expected, actual, unknown, criteria, showCriteria, locale,
+                details);
             correct = points.compareTo(maxPoints) == 0;
         }
         if (valid) {
@@ -141,7 +147,7 @@ public class EvaluationService {
                         correct ? maxPoints : BigDecimal.ZERO,
                         correct,
                         messageSource.getMessage(correct ? "criterium.value.equals.dfm" : "criterium.value.different.dfm", null, locale)
-                            + (correct ? "" : details.compare(actual, expected, false, false))));
+                            + (correct ? "" : details.compare(actual, expected, expected, false, false))));
                 }
             }
             default -> throw new IllegalStateException("Unexpected value: " + mode);
@@ -168,8 +174,30 @@ public class EvaluationService {
         }
     }
 
+    // the names of all facts, fields, dimensions, hierarchies and levels
+    private static Set<String> names(List<? extends AbstractElement> elements) {
+        var names = new LinkedHashSet<String>();
+        for (var element : elements) {
+            names.add(element.getName());
+            if (element instanceof FactElement fact) {
+                names.addAll(fact.getMeasures());
+                names.addAll(fact.getDescriptives());
+                names.addAll(names(fact.getDimensions()));
+                continue;
+            }
+            for (var chain : DfmFragments.chains(element)) {
+                for (var level = chain.getHead(); level != null; level = level.getNextLevel()) {
+                    names.add(level.getName());
+                }
+            }
+        }
+        return names;
+    }
+
     private BigDecimal evaluateCriteria(List<DfmEvaluationCriterion> evaluationCriteria,
-                                        List<AbstractElement> actual, List<CriterionDto> result,
+                                        List<AbstractElement> solution,
+                                        List<AbstractElement> actual, Set<String> unknownNames,
+                                        List<CriterionDto> result,
                                         boolean showResults, Locale locale, DfmFeedback details) {
         BigDecimal points = BigDecimal.ZERO;
         for (var criterion : evaluationCriteria) {
@@ -186,13 +214,13 @@ public class EvaluationService {
                     .filter(element ->
                         !findElement(element, actual)
                             .map(candidate -> matches(candidate, element, criterion.isPartialSolution(),
-                                criterion.isAllowIncorrectFactClass()))
+                                criterion.isAllowIncorrectFactClass(), solution))
                             .orElse(false)).toList();
-                passed = failed.isEmpty();
+                passed = unknownNames.isEmpty() && failed.isEmpty();
                 feedback = messageSource.getMessage(
                     passed ? "criterium.evaluation.passed" : "criterium.evaluation.notMet", null, locale);
                 if (!passed) {
-                    feedback += details.compare(actual, failed, true, criterion.isPartialSolution());
+                    feedback += details.compare(actual, failed, expected, true, criterion.isPartialSolution());
                 }
             } catch (DfmParseException ex) {
                 feedback = formatErrors(ex, locale);
@@ -209,7 +237,8 @@ public class EvaluationService {
     }
 
     private boolean matches(AbstractElement actual, AbstractElement expected,
-                            boolean partialSolution, boolean allowIncorrectFactClass) {
+                            boolean partialSolution, boolean allowIncorrectFactClass,
+                            List<AbstractElement> solution) {
         if (!DfmNames.same(actual.getName(), expected.getName())) {
             return false;
         }
@@ -225,21 +254,31 @@ public class EvaluationService {
             }
             return actualFact.containsMatchingDimensionConnections(expectedFact,
                 (actualDimension, expectedDimension) ->
-                    matches(actualDimension, expectedDimension, partialSolution, allowIncorrectFactClass));
+                    matches(actualDimension, expectedDimension, partialSolution, allowIncorrectFactClass, solution));
         }
 
         if (actual instanceof DimensionElement actualDimension && expected instanceof DimensionElement expectedDimension) {
             return partialSolution
-                ? actualDimension.containsAllHierarchies(expectedDimension)
+                ? matchesPartially(actualDimension, expectedDimension, solution)
                 : actualDimension.structurallyEquals(expectedDimension);
         }
         if (actual instanceof HierarchyDefinitionElement actualDefinition
             && expected instanceof HierarchyDefinitionElement expectedDefinition) {
             return partialSolution
-                ? actualDefinition.containsAllHierarchies(expectedDefinition)
+                ? matchesPartially(actualDefinition, expectedDefinition, solution)
                 : actualDefinition.structurallyEquals(expectedDefinition);
         }
         return !partialSolution && expected.structurallyEquals(actual);
+    }
+
+    // chains may be missing, but every submitted chain has to be part of the solution
+    private boolean matchesPartially(AbstractElement actual, AbstractElement expected, List<AbstractElement> solution) {
+        var allowed = new ArrayList<>(DfmFragments.chains(expected));
+        findElement(expected, solution).ifPresent(element -> allowed.addAll(DfmFragments.chains(element)));
+        var submitted = DfmFragments.chains(actual);
+        return submitted.stream().allMatch(chain -> allowed.stream().anyMatch(chain::structurallyEquals))
+            && DfmFragments.chains(expected).stream()
+            .anyMatch(chain -> submitted.stream().anyMatch(chain::structurallyEquals));
     }
 
     private java.util.Set<String> referencedHierarchies(List<AbstractElement> elements) {
@@ -306,7 +345,7 @@ public class EvaluationService {
                 && expectedFact.getDimensions().size() != actualFact.getDimensions().size()) {
                 return false;
             }
-            if (!matches(actualElement, expectedElement, false, false)) {
+            if (!matches(actualElement, expectedElement, false, false, expected)) {
                 return false;
             }
         }

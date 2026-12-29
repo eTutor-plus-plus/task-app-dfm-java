@@ -11,8 +11,11 @@ import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 final class DfmFeedback {
     private final MessageSource messages;
@@ -28,7 +31,14 @@ final class DfmFeedback {
         this.solution = solution;
     }
 
-    String compare(List<AbstractElement> actual, List<AbstractElement> scope, boolean criterion, boolean partial) {
+    /**
+     * Compares the submission with the solution.
+     *
+     * @param scope    The elements to compare.
+     * @param selected All elements of the criterion, or the solution if the whole model is compared.
+     */
+    String compare(List<AbstractElement> actual, List<AbstractElement> scope, List<AbstractElement> selected,
+                   boolean criterion, boolean partial) {
         if (level != 2 && level != 3) {
             return "";
         }
@@ -37,13 +47,64 @@ final class DfmFeedback {
         if (level == 2) {
             differences.forEach(difference -> blocks.add(example(difference.type())));
         } else {
-            for (var context : DfmContext.group(differences, solution, scope, actual)) {
-                var heading = String.join(" · ", context.owners().stream().map(this::heading).toList());
-                blocks.add("<h4>" + heading + "</h4>" + fragment("dfm.input", context.input())
-                    + fragment("dfm.solution", context.solution()));
-            }
+            details(blocks, differences, actual, scope, selected);
         }
         return String.join("", blocks);
+    }
+
+    // dimensions and hierarchies are shown completely; additional dimensions are listed with the first dimension
+    private void details(Set<String> blocks, Set<DfmComparison.Difference> differences, List<AbstractElement> actual,
+                         List<AbstractElement> scope, List<AbstractElement> selected) {
+        var expected = DfmComparison.index(solution);
+        var wanted = DfmComparison.index(selected);
+        var submitted = DfmComparison.index(actual);
+        var anchor = expected.values().stream().filter(DimensionElement.class::isInstance).findFirst()
+            .filter(dimension -> wanted.containsKey(DfmComparison.key(dimension))).orElse(null);
+        var additions = new DfmComparison().compare(solution, actual, solution, false, false).stream()
+            .map(DfmComparison.Difference::owner)
+            .filter(owner -> owner instanceof DimensionElement && !expected.containsKey(DfmComparison.key(owner)))
+            .toList();
+        if (!expected.values().stream().anyMatch(DimensionElement.class::isInstance)) {
+            additions = List.of();
+        } else {
+            differences.removeIf(difference -> difference.owner() instanceof DimensionElement
+                && !expected.containsKey(DfmComparison.key(difference.owner())));
+        }
+        var added = additions.stream().map(DfmFragments::block).collect(Collectors.joining("\n"));
+        boolean shown = false;
+        for (var context : DfmContext.group(differences, solution, scope, actual)) {
+            var heading = String.join(" · ", context.owners().stream().map(this::heading).toList());
+            var input = context.input();
+            var wantedSolution = context.solution();
+            // a renamed dimension is reported by its names only
+            boolean renamed = input != null && context.owners().size() == 1 && context.owners().stream()
+                .anyMatch(owner -> owner instanceof DimensionElement
+                    && !submitted.containsKey(DfmComparison.key(owner)));
+            if (!renamed && context.owners().stream().noneMatch(FactElement.class::isInstance)) {
+                input = declarations(context.owners(), submitted);
+                wantedSolution = declarations(context.owners(), wanted);
+                if (anchor != null && !added.isEmpty() && context.owners().contains(anchor)) {
+                    input = input == null ? added : input + "\n" + added;
+                    shown = true;
+                }
+            }
+            blocks.add(block(heading, input, wantedSolution));
+        }
+        if (anchor != null && !added.isEmpty() && !shown) {
+            var input = declarations(Set.of(anchor), submitted);
+            blocks.add(block(heading(anchor), input == null ? added : input + "\n" + added,
+                declarations(Set.of(anchor), wanted)));
+        }
+    }
+
+    private static String declarations(Set<AbstractElement> owners, Map<String, AbstractElement> elements) {
+        var declarations = owners.stream().map(owner -> elements.get(DfmComparison.key(owner)))
+            .filter(Objects::nonNull).map(DfmFragments::block).collect(Collectors.joining("\n"));
+        return declarations.isEmpty() ? null : declarations;
+    }
+
+    private String block(String heading, String input, String wanted) {
+        return "<h4>" + heading + "</h4>" + fragment("dfm.input", input) + fragment("dfm.solution", wanted);
     }
 
     String syntax(DfmParseException exception) {

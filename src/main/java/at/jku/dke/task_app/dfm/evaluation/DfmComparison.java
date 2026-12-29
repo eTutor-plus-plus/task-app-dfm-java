@@ -42,7 +42,7 @@ final class DfmComparison {
         return elements;
     }
 
-    private static String key(AbstractElement element) {
+    static String key(AbstractElement element) {
         return element.getElementType() + ":" + DfmNames.key(element.getName());
     }
 
@@ -189,22 +189,23 @@ final class DfmComparison {
                 missing.add(target);
             }
         }
+        // a partial solution may omit chains as long as it contains one of the criterion
+        boolean omissionAllowed = partial && scope.stream()
+            .anyMatch(wanted -> actual.stream().anyMatch(wanted::structurallyEquals));
         for (var target : missing) {
             var names = names(target);
             var match = remaining.stream()
                 .max(Comparator.comparingLong(h -> names(h).stream().filter(names::contains).count())).orElse(null);
             remaining.remove(match);
-            if (match == null) {
-                differences.add(new Difference(owner, chainKind(target), null, chain(target), null, target));
-            } else {
+            if (match != null) {
                 for (var type : chainTypes(target, match)) {
                     differences.add(new Difference(owner, type, chain(match), chain(target), match, target));
                 }
+            } else if (!omissionAllowed) {
+                differences.add(new Difference(owner, chainKind(target), null, chain(target), null, target));
             }
         }
-        if (!partial) {
-            remaining.forEach(extra -> differences.add(new Difference(owner, chainKind(extra), chain(extra), null, extra, null)));
-        }
+        remaining.forEach(extra -> differences.add(new Difference(owner, chainKind(extra), chain(extra), null, extra, null)));
     }
 
     private static List<String> names(Hierarchy hierarchy) {
