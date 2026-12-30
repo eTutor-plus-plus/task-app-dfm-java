@@ -38,7 +38,9 @@ In development environment, the API documentation is available at http://localho
 
 For task administration, `POST /api/dfm/parse` checks a complete model and returns its graph.
 `POST /api/dfm/parse-fragment` checks an evaluation-criterion fragment using the same rules as task creation
-and returns HTTP 204 without a graph. Both accept `text/plain` up to 5000 characters and return all parse errors
+and returns HTTP 204 without a graph. Since Core 1.18.0, a fragment may omit the parts it refers to: the
+`hierarchy` declarations of `{shared}`/`{cross}` references, and, if it consists of connections only, the fact and
+the dimensions. Both accept `text/plain` up to 5000 characters and return all parse errors
 with positions on HTTP 400, or an error on HTTP 413. Error messages follow `Accept-Language` (`de` or `en`).
 Core 1.16.0 provides `code`, `endLine`, `endColumn`, `sourceFragment` and `suggestedCorrection` alongside
 `message`, `line` and `column`. The end is exclusive; equal positions denote an insertion. Positions,

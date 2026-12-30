@@ -457,6 +457,25 @@ class DfmEvaluationServiceTest {
     }
 
     @Test
+    void criteriaWithoutReferencedPartsCheckTheDeclarationOrConnectionOnly() {
+        var criteria = java.util.List.of(
+            new DfmEvaluationCriterion("Dimension", BigDecimal.valueOf(6),
+                "dimension customer { customer -[customerCity]- {shared} city; };", false, false),
+            new DfmEvaluationCriterion("Connection", BigDecimal.valueOf(4),
+                "Sales -[storeCity]- city;", false, false));
+
+        var passed = service.evaluateDfm(SHARED_MODEL, SHARED_MODEL, BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3,
+            Locale.ENGLISH, criteria);
+        var failed = service.evaluateDfm(SHARED_MODEL, SHARED_MODEL.replace("[storeCity]", "[shopCity]"),
+            BigDecimal.TEN, SubmissionMode.DIAGNOSE, 3, Locale.ENGLISH, criteria);
+
+        assertEquals(BigDecimal.TEN, passed.points());
+        assertEquals(BigDecimal.valueOf(6), failed.points());
+        assertTrue(failed.criteria().stream()
+            .anyMatch(c -> !c.passed() && c.feedback().contains("Sales -[storeCity]- city;")));
+    }
+
+    @Test
     void hierarchyCriterionIsNotConfusedWithDimensionOfTheSameName() {
         var criteria = java.util.List.of(
             new DfmEvaluationCriterion("City", BigDecimal.TEN,
